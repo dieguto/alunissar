@@ -14,75 +14,137 @@
   /** Direções fixas do céu, a partir dos ajustes. */
   LUA.skyDirections = function (tune) {
     const e = tune.sun_elevation * DEG, el = tune.earth_elevation * DEG, az = tune.earth_azimuth * DEG;
-    return { sun: [Math.cos(e), Math.sin(e), 0], earth: [-Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)], earthRadius: tune.earth_radius * DEG };
+    return {
+      sun: [Math.cos(e), Math.sin(e), 0],
+      earth: [-Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)],
+      earthRadius: tune.earth_radius * DEG,
+    };
   };
 
   class Renderer {
     /** @param {HTMLCanvasElement} canvas @param {LUA.Terrain} terrain */
     constructor(canvas, terrain) {
-      const gl = this.gl = G.context(canvas); if (!gl) throw new Error('WebGL2 indisponível');
-      this.canvas = canvas; this.scale = 1; this.samples = 4; this.terrain = terrain;
-      this.frame = G.block(gl, 112); this.sky = LUA.skyDirections(LUA.tune);
+      const gl = this.gl = G.context(canvas);
+      if (!gl) throw new Error('WebGL2 indisponível');
+      this.canvas = canvas;
+      this.scale = 1;
+      this.samples = 4;
+      this.terrain = terrain;
+      this.frame = G.block(gl, 112);
+      this.sky = LUA.skyDirections(LUA.tune);
       this.maps = CASCADES.map(() => G.shadow(gl, SHADOW_SIZE));
-      const s = this.sky.sun, x = V.norm(V.cross([0, 1, 0], s)); this.sunBasis = [x, V.cross(s, x), s];
-      this.ground = new LUA.Ground(gl, terrain); this.objects = new LUA.Objects(gl, terrain); this.post = new LUA.Post(gl);
+      const s = this.sky.sun, x = V.norm(V.cross([0, 1, 0], s));
+      this.sunBasis = [x, V.cross(s, x), s];
+      this.ground = new LUA.Ground(gl, terrain);
+      this.objects = new LUA.Objects(gl, terrain);
+      this.post = new LUA.Post(gl);
       this.layers = [this.ground, this.objects, new LUA.Sky(gl, this)];
       gl.enable(gl.CULL_FACE);
     }
+
     /** Acrescenta uma camada, desenhada depois das que já existem. */
-    add(layer) { this.layers.push(layer); return layer; }
+    add(layer) {
+      this.layers.push(layer);
+      return layer;
+    }
 
     resize(width, height) {
-      this.canvas.width = Math.max(2, Math.round(width)); this.canvas.height = Math.max(2, Math.round(height));
+      this.canvas.width = Math.max(2, Math.round(width));
+      this.canvas.height = Math.max(2, Math.round(height));
       if (this.target) this.target.free();
-      const w = Math.max(2, Math.round(width * this.scale)), h = Math.max(2, Math.round(height * this.scale));
-      this.target = G.scene(this.gl, w, h, this.samples); this.post.resize(w, h);
+      const w = Math.max(2, Math.round(width * this.scale));
+      const h = Math.max(2, Math.round(height * this.scale));
+      this.target = G.scene(this.gl, w, h, this.samples);
+      this.post.resize(w, h);
     }
 
     /** Matriz relativa ao olho -> mapa de sombra, com o centro preso à grade de texels para a borda não tremer. */
     shadowMatrix(focus, eye, { w, h }) {
-      const [X, Y, S] = this.sunBasis, snap = (v, size) => Math.round(v / (2 * size / SHADOW_SIZE)) * (2 * size / SHADOW_SIZE);
+      const [X, Y, S] = this.sunBasis;
+      const snap = (v, size) => Math.round(v / (2 * size / SHADOW_SIZE)) * (2 * size / SHADOW_SIZE);
       const row = (axis, k, center) => [axis[0] * k, axis[1] * k, axis[2] * k, (V.dot(eye, axis) - center) * k + 0.5];
-      const a = row(X, 0.5 / w, snap(V.dot(focus, X), w)), b = row(Y, 0.5 / h, snap(V.dot(focus, Y), h)), c = row(S, -0.5 / SHADOW_DEPTH, V.dot(focus, S));
+      const a = row(X, 0.5 / w, snap(V.dot(focus, X), w));
+      const b = row(Y, 0.5 / h, snap(V.dot(focus, Y), h));
+      const c = row(S, -0.5 / SHADOW_DEPTH, V.dot(focus, S));
       return [a[0], b[0], c[0], 0, a[1], b[1], c[1], 0, a[2], b[2], c[2], 0, a[3], b[3], c[3], 1];
     }
 
     writeFrame(scene) {
-      const d = this.frame.data, cam = scene.camera, aspect = this.canvas.width / this.canvas.height, tan = Math.tan(cam.fov / 2), sky = this.sky, put = (o, v, w) => { d.set(v, o); if (w !== undefined) d[o + 3] = w; };
+      const d = this.frame.data;
+      const cam = scene.camera;
+      const aspect = this.canvas.width / this.canvas.height;
+      const tan = Math.tan(cam.fov / 2);
+      const sky = this.sky;
+      const put = (o, v, w) => {
+        d.set(v, o);
+        if (w !== undefined) d[o + 3] = w;
+      };
       d.set(M4.mul(M4.perspective(cam.fov, aspect, cam.near), M4.viewRot(cam.right, cam.up, cam.fwd)), 0);
       CASCADES.forEach((c, i) => d.set(this.shadowMatrix(scene.focus, cam.eye, c), 16 + i * 16));
-      put(48, cam.eye, scene.time); put(52, V.mul(cam.right, tan * aspect), 1 / (2 * LUA.tune.moon_radius)); put(56, V.mul(cam.up, tan), 2 * tan / this.canvas.height); put(60, cam.fwd, 0);
-      put(64, sky.sun, scene.sun.power); put(68, sky.earth, sky.earthRadius); put(72, scene.fill, this.terrain.sunSlope);
+      put(48, cam.eye, scene.time);
+      put(52, V.mul(cam.right, tan * aspect), 1 / (2 * LUA.tune.moon_radius));
+      put(56, V.mul(cam.up, tan), 2 * tan / this.canvas.height);
+      put(60, cam.fwd, 0);
+      put(64, sky.sun, scene.sun.power);
+      put(68, sky.earth, sky.earthRadius);
+      put(72, scene.fill, this.terrain.sunSlope);
       for (let i = 0; i < 3; i++) {
         const l = scene.lamps && scene.lamps[i];
-        put(76 + i * 4, l ? V.sub(l.pos, cam.eye) : [0, 0, 0], l ? l.reach : 0.01); put(88 + i * 4, l && l.dir ? l.dir : [0, -1, 0], l && l.dir ? l.cos : -2); put(100 + i * 4, l ? l.color : [0, 0, 0], 0);
+        put(76 + i * 4, l ? V.sub(l.pos, cam.eye) : [0, 0, 0], l ? l.reach : 0.01);
+        put(88 + i * 4, l && l.dir ? l.dir : [0, -1, 0], l && l.dir ? l.cos : -2);
+        put(100 + i * 4, l ? l.color : [0, 0, 0], l && l.soft || 0.25);
       }
       this.frame.upload();
     }
 
     /**
      * Desenha um quadro.
-     * @param {{time: number, camera: {eye: number[], right: number[], up: number[], fwd: number[], fov: number, near: number}, focus: number[],
-     *   sun: {power: number}, fill: number[], objects: object[], lamps?: object[], marks?: object[], look: object}} scene
+     * @param {object} scene time (s) · camera {eye, right, up, fwd, fov, near} · focus: centro das sombras e das
+     *   pegadas · sun {power} · fill: luz ambiente · objects, flags, jets, marks: o que desenhar · lamps: até três
+     *   {pos, dir, cos, reach, soft, color} · look: ajustes de LUA.Post
      */
     draw(scene) {
-      const { gl, layers } = this, each = (method, ...args) => { for (const l of layers) if (l[method]) l[method](scene, ...args); };
+      const { gl, layers } = this;
+      const each = (method, ...args) => {
+        for (const l of layers) if (l[method]) l[method](scene, ...args);
+      };
       this.writeFrame(scene);
       each('prepare');
-      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND);
-      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
-      this.maps.forEach((map, i) => { map.use(); gl.clear(gl.DEPTH_BUFFER_BIT); each('shadow', i); });
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.5, 3);
+      this.maps.forEach((map, i) => {
+        map.use();
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        each('shadow', i);
+      });
       gl.disable(gl.POLYGON_OFFSET_FILL);
-      G.bind(gl, G.UNITS.uShadowNear, this.maps[0].tex); G.bind(gl, G.UNITS.uShadowFar, this.maps[1].tex);
+      G.bind(gl, G.UNITS.uShadowNear, this.maps[0].tex);
+      G.bind(gl, G.UNITS.uShadowFar, this.maps[1].tex);
 
-      this.target.use(); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      this.target.use();
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       each('opaque');
-      gl.depthMask(false); each('sky');
-      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); each('blend');
-      gl.disable(gl.BLEND); gl.depthMask(true);
+      gl.depthMask(false);
+      each('sky');
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      each('blend');
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
       this.target.resolve();
-      this.post.draw(this.target.out.tex, { exposure: 1, bloom: 0.05, grain: 0.02, fade: 1, frost: 0, cross: 0, time: scene.time, ...scene.look }, this.canvas.width, this.canvas.height);
+      this.post.draw(
+        this.target.out.tex,
+        { exposure: 1, bloom: 0.05, grain: 0.02, fade: 1, frost: 0, cross: 0, time: scene.time, ...scene.look },
+        this.canvas.width,
+        this.canvas.height
+      );
     }
   }
+
   LUA.Renderer = Renderer;
 })();

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alunissar</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- PROTOTYPE - NOT FOR PRODUCTION. Sem servidor, sem biblioteca e sem rede: abre com dois cliques. -->
+<canvas id="view" aria-label="Vista do jogo"></canvas>
+<div id="visor" hidden></div>
+<div id="fade"></div>
+
+<div id="hud" hidden>
+  <canvas id="compass" aria-hidden="true"></canvas>
+  <div id="markers" aria-hidden="true"></div>
+  <ol id="checklist" aria-label="Locais para bandeirar"></ol>
+  <section id="panel" aria-label="Instrumentos da nave" hidden>
+    <dl>
+      <div class="big"><dt>Altitude</dt><dd><b id="altitude">0</b> m</dd></div>
+      <div><dt>Vertical</dt><dd id="vertical">0,0 m/s</dd></div>
+      <div><dt>Lateral</dt><dd id="lateral">0,0 m/s</dd></div>
+    </dl>
+    <canvas id="drift" aria-hidden="true"></canvas>
+    <dl class="tanks">
+      <div><dt>Combustível</dt><dd><i id="fuel"><span></span></i><em id="fuel-time">0 s</em></dd></div>
+      <div><dt>Potência</dt><dd><i id="power"><span></span></i><em id="power-now">0%</em></dd></div>
+      <div class="lights"><span id="contact">Contato</span><span id="mode">ASSISTIDO</span></div>
+    </dl>
+  </section>
+  <p id="flag-choice" hidden></p>
+  <div id="prompts"></div>
+  <ul id="hints"></ul>
+  <p id="toast" role="status"></p>
+</div>
+<p id="photo-keys" hidden></p>
+<p id="radio" role="status" aria-live="polite" hidden><b></b><span></span></p>
+
+<div id="card" hidden></div>
+
+<main id="menu" data-page="loading">
+  <section data-for="loading">
+    <h1>Alunissar</h1>
+    <p id="progress-text">Peneirando a poeira lunar</p>
+    <div id="progress"><span></span></div>
+  </section>
+  <section data-for="title">
+    <h1>Alunissar</h1>
+    <p class="lead">Pouse a Jaci, desça a escada e deixe cinco bandeiras na Lua.</p>
+    <nav>
+      <button id="resume-save" hidden></button>
+      <button id="start">Descer até a Lua</button>
+      <button id="start-landed">Começar já pousado</button>
+      <button data-open="controls">Teclas</button>
+      <button data-open="options">Opções</button>
+    </nav>
+  </section>
+  <section data-for="pause">
+    <h2>Pausa</h2>
+    <nav>
+      <button id="resume">Voltar ao jogo</button>
+      <button data-open="controls">Teclas</button>
+      <button data-open="options">Opções</button>
+      <button id="restart">Recomeçar a missão</button>
+      <button id="quit">Tela inicial</button>
+    </nav>
+  </section>
+  <section data-for="controls">
+    <h2>Teclas</h2>
+    <div class="keys">
+      <table>
+        <caption>Na nave</caption>
+        <tr><th>Espaço</th><td>motor para subir</td></tr>
+        <tr><th>Shift</th><td>descer</td></tr>
+        <tr><th>W A S D</th><td>empurrar para os lados</td></tr>
+        <tr><th>Q E</th><td>girar</td></tr>
+        <tr><th>T</th><td>piloto automático</td></tr>
+        <tr><th>G</th><td>assistência ou controle manual</td></tr>
+      </table>
+      <table>
+        <caption>No chão</caption>
+        <tr><th>W A S D</th><td>andar</td></tr>
+        <tr><th>Shift</th><td>correr aos saltos</td></tr>
+        <tr><th>Espaço</th><td>pular; segure para ir mais alto</td></tr>
+        <tr><th>F</th><td>fincar bandeira</td></tr>
+        <tr><th>B</th><td>trocar o desenho da bandeira</td></tr>
+        <tr><th>R</th><td>controlar o Caramelo ou voltar</td></tr>
+        <tr><th>E</th><td>entrar e sair da nave</td></tr>
+        <tr><th>C</th><td>acenar ou latir</td></tr>
+      </table>
+      <table>
+        <caption>Sempre</caption>
+        <tr><th>Mouse</th><td>olhar; a roda aproxima</td></tr>
+        <tr><th>V</th><td>trocar a câmera</td></tr>
+        <tr><th>L</th><td>farol</td></tr>
+        <tr><th>P</th><td>modo foto</td></tr>
+        <tr><th>M</th><td>som</td></tr>
+        <tr><th>H</th><td>esconder ou mostrar o painel</td></tr>
+        <tr><th>Esc</th><td>pausa</td></tr>
+      </table>
+    </div>
+    <p>Um controle de videogame também funciona.</p>
+    <nav><button data-back>Voltar</button></nav>
+  </section>
+  <section data-for="options">
+    <h2>Opções</h2>
+    <form id="settings">
+      <label>Volume <input type="range" name="volume" min="0" max="1" step="0.05"></label>
+      <label>Música <input type="range" name="music" min="0" max="1" step="0.05"></label>
+      <label>Sensibilidade do mouse <input type="range" name="mouse" min="0.3" max="3" step="0.1"></label>
+      <label>Tamanho do texto <input type="range" name="text" min="0.85" max="1.5" step="0.05"></label>
+      <label>Qualidade da imagem <select name="quality"><option value="auto">Automática</option><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select></label>
+      <label class="check"><input type="checkbox" name="assist"> Assistência de pouso</label>
+      <label class="check"><input type="checkbox" name="invert"> Inverter o eixo vertical</label>
+      <label class="check"><input type="checkbox" name="shake"> Tremor da câmera</label>
+      <label class="file">Sua bandeira <input type="file" id="flag-file" accept="image/*"></label>
+    </form>
+    <nav><button data-back>Voltar</button></nav>
+  </section>
+  <section data-for="broken">
+    <h2>Não deu para abrir a janela</h2>
+    <p id="broken-text"></p>
+  </section>
+</main>
+<noscript>Este jogo precisa de JavaScript.</noscript>
+
+<script src="config.js"></script>
+<script src="js/core/boot.js"></script>
+<script src="js/core/math.js"></script>
+<script src="js/core/rig.js"></script>
+<script src="js/core/atlas.js"></script>
+<script src="js/core/mesh.js"></script>
+<script src="js/core/gl.js"></script>
+<script src="js/world/terrain.js"></script>
+<script src="js/world/earth-map.js"></script>
+<script src="js/world/stars.js"></script>
+<script src="js/world/rocks.js"></script>
+<script src="js/world/surface.js"></script>
+<script src="js/render/chunks.js"></script>
+<script src="js/render/ground.js"></script>
+<script src="js/render/objects.js"></script>
+<script src="js/render/post.js"></script>
+<script src="js/render/sky.js"></script>
+<script src="js/render/renderer.js"></script>
+<script src="js/render/rocks.js"></script>
+<script src="js/render/tracks.js"></script>
+<script src="js/render/dust.js"></script>
+<script src="js/render/plume.js"></script>
+<script src="js/actors/flag-designs.js"></script>
+<script src="js/actors/foot.js"></script>
+<script src="js/actors/walker.js"></script>
+<script src="js/actors/lander-model.js"></script>
+<script src="js/actors/astronaut-model.js"></script>
+<script src="js/actors/robot-model.js"></script>
+<script src="js/actors/probe-model.js"></script>
+<script src="js/actors/flag.js"></script>
+<script src="js/render/flags.js"></script>
+<script src="js/actors/lander.js"></script>
+<script src="js/actors/ship.js"></script>
+<script src="js/actors/crew.js"></script>
+<script src="js/game/strings.js"></script>
+<script src="js/game/mission.js"></script>
+<script src="js/game/audio.js"></script>
+<script src="js/game/effects.js"></script>
+<script src="js/game/input.js"></script>
+<script src="js/game/camera.js"></script>
+<script src="js/game/hud.js"></script>
+<script src="js/game/menu.js"></script>
+<script src="js/game/world.js"></script>
+<script src="js/game/modes.js"></script>
+<script src="js/game/game.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
