@@ -1,0 +1,75 @@
+// PROTOTYPE - NOT FOR PRODUCTION
+// Esqueleto e cinemática inversa. Todo modelo é desenhado em pose de repouso, no espaço do corpo, e
+// os ossos só dizem onde fica cada junta: em repouso nenhum osso tem rotação. Assim a matriz que vai
+// para a placa é mundo(osso) * translação(-junta), sem guardar matrizes inversas.
+'use strict';
+
+(function () {
+  const LUA = window.LUA = window.LUA || {};
+  const V = LUA.v3, Q = LUA.quat, M4 = LUA.mat4;
+
+  class Rig {
+    /** @param {Array<{name: string, parent?: string, at: number[]}>} bones o pai vem antes do filho; `at` é a junta no espaço do corpo */
+    constructor(bones) {
+      this.names = new Map(bones.map((b, i) => [b.name, i]));
+      this.parent = bones.map(b => b.parent === undefined ? -1 : this.index(b.parent));
+      this.at = bones.map(b => b.at);
+      this.q = bones.map(() => Q.id());
+      this.t = bones.map(() => [0, 0, 0]);
+      this.s = bones.map(() => 1);
+      this.world = bones.map(() => M4.id());
+      this.data = new Float32Array(bones.length * 16);
+    }
+    index(name) { const i = this.names.get(name); if (i === undefined) throw new Error('osso inexistente: ' + name); return i; }
+    /** Rotação local do osso (em relação ao pai). */
+    rot(name, q) { this.q[this.index(name)] = q; return this; }
+    /** Deslocamento local da junta, somado à posição de repouso. */
+    move(name, t) { this.t[this.index(name)] = t; return this; }
+    /** Escala do osso e dos filhos; 0 esconde a peça. */
+    size(name, s) { this.s[this.index(name)] = s; return this; }
+    /** Volta à pose de repouso. */
+    reset() { for (let i = 0; i < this.q.length; i++) { this.q[i] = Q.id(); this.t[i] = [0, 0, 0]; this.s[i] = 1; } return this; }
+
+    /** Resolve a hierarquia. @param {number[]} body matriz corpo -> mundo */
+    solve(body) {
+      for (let i = 0; i < this.at.length; i++) {
+        const p = this.parent[i], from = p < 0 ? [0, 0, 0] : this.at[p];
+        const local = M4.trs(V.add(V.sub(this.at[i], from), this.t[i]), this.q[i], this.s[i]);
+        this.world[i] = M4.mul(p < 0 ? body : this.world[p], local);
+      }
+      return this;
+    }
+    /** Onde está no mundo um ponto do modelo (em pose de repouso) preso a este osso. */
+    point(name, p) { const i = this.index(name); return M4.point(this.world[i], V.sub(p, this.at[i])); }
+    /** Direção no mundo de um vetor do modelo preso a este osso. */
+    dir(name, d) { return M4.dir(this.world[this.index(name)], d); }
+
+    /** Matrizes prontas para o shader, relativas ao olho: as contas grandes ficam em precisão dupla aqui. */
+    palette(eye) {
+      for (let i = 0; i < this.world.length; i++) {
+        const w = this.world[i], a = this.at[i], o = i * 16;
+        for (let k = 0; k < 12; k++) this.data[o + k] = w[k];
+        for (let r = 0; r < 3; r++) this.data[o + 12 + r] = w[12 + r] - (w[r] * a[0] + w[4 + r] * a[1] + w[8 + r] * a[2]) - eye[r];
+        this.data[o + 15] = 1;
+      }
+      return this.data;
+    }
+  }
+  LUA.Rig = Rig;
+
+  /**
+   * Cinemática inversa de dois ossos pela lei dos cossenos.
+   * @param {number[]} root raiz (quadril, ombro) @param {number[]} target onde a ponta deve chegar
+   * @param {number[]} pole para que lado o joelho dobra @param {number} l1 @param {number} l2 comprimentos
+   * @returns {{mid: number[], end: number[], reached: boolean}} posições do joelho e da ponta
+   */
+  LUA.ik2 = function (root, target, pole, l1, l2) {
+    const to = V.sub(target, root), far = V.len(to), max = (l1 + l2) * 0.9995, min = Math.abs(l1 - l2) * 1.0005 + 1e-6;
+    const d = Math.min(max, Math.max(min, far)), dir = far > 1e-6 ? V.mul(to, 1 / far) : [0, -1, 0];
+    let side = V.reject(pole, dir);
+    if (V.len(side) < 1e-5) side = V.reject(Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [0, 0, -1], dir);
+    side = V.norm(side);
+    const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+    return { mid: V.mad(V.mad(root, dir, along), side, off), end: V.mad(root, dir, d), reached: Math.abs(d - far) < 1e-4 };
+  };
+})();

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Alunissar: vitrine de modelos</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden } canvas { width: 100vw; height: 100vh; display: block }</style>
+</head>
+<body>
+<!-- PROTOTYPE - NOT FOR PRODUCTION. Mostra um modelo sozinho no chão da Lua, com a luz do jogo.
+     Endereço: ?model=lander|astronaut|robot|flag&yaw=30&pitch=8&dist=12&y=1&fov=40&x=0&z=0&t=0&anim=...
+     Cada modelo se registra em LUA.showcase[nome] = (cena) => ({ objects: [...], update(t, params) }). -->
+<canvas id="view"></canvas>
+<script src="../config.js"></script>
+<script src="../js/core/boot.js"></script>
+<script src="../js/core/math.js"></script>
+<script src="../js/core/rig.js"></script>
+<script src="../js/core/atlas.js"></script>
+<script src="../js/core/mesh.js"></script>
+<script src="../js/core/gl.js"></script>
+<script src="../js/world/terrain.js"></script>
+<script src="../js/render/chunks.js"></script>
+<script src="../js/render/ground.js"></script>
+<script src="../js/render/objects.js"></script>
+<script src="../js/render/post.js"></script>
+<script src="../js/render/sky.js"></script>
+<script src="../js/render/renderer.js"></script>
+<script src="modelo.js"></script>
+</body>
+</html>
