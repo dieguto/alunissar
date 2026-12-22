@@ -8,7 +8,8 @@
 //   const mesh = b.build();
 //
 // Vértice (44 bytes): posição 3f, normal 3f, uv 2f, cor 4ub (rgb em sRGB, a = brilho próprio),
-// material 4ub (metal, rugosidade, papel amassado, tecido), ossos 4ub (osso A, osso B, peso de B, 0).
+// material 4ub (metal, rugosidade, papel amassado, tecido), ossos 4ub (osso A, osso B, peso de B, equipe).
+// equipe: 1, 2 e 5 = a cor vem da nação de quem usa; 3 = decalque da bandeira, 4 = do nome da nave; 0 = nada muda.
 'use strict';
 
 (function () {
@@ -17,6 +18,8 @@
   const V = LUA.v3;
   const Q = LUA.quat;
   const M4 = LUA.mat4;
+
+  const TEAM_DECALS = { 'brasil': 3, 'nave-brasil': 4 }; // cada nação põe os seus no lugar destes
 
   const byte = x => Math.max(0, Math.min(255, Math.round(x * 255)));
 
@@ -42,6 +45,7 @@
       this.joint = [0, 0, 0];
       this.skin = null;
       this.rect = null;
+      this.badge = 0;
       const [u, v, w, h] = LUA.atlas.rect('blank');
       this.plain = [u + w / 2, v + h / 2, 0, 0]; // sem decalque, todos os vértices leem o meio da região vazia
       this.paint({ color: '#cccccc' });
@@ -51,9 +55,10 @@
     /**
      * Material das próximas peças. Tudo de 0 a 1.
      * @param {object} m color: '#rrggbb' ou [r, g, b] · metal · rough · foil: amassa como manta térmica
-     *   · cloth: trama de tecido · glow: brilha sozinho
+     *   · cloth: trama de tecido · glow: brilha sozinho · team: 1, 2 ou 5 se cada nação tem a sua cor aqui
      */
-    paint({ color, metal = 0, rough = 0.6, foil = 0, cloth = 0, glow = 0 }) {
+    paint({ color, metal = 0, rough = 0.6, foil = 0, cloth = 0, glow = 0, team = 0 }) {
+      this.team = team;
       this.ink = [...rgb(color), byte(glow), byte(metal), byte(rough), byte(foil), byte(cloth)];
       return this;
     }
@@ -98,6 +103,7 @@
     /** Decalque do atlas para as próximas peças; sem nome, volta ao liso. */
     decal(name) {
       this.rect = name ? LUA.atlas.rect(name) : null;
+      this.badge = TEAM_DECALS[name] || 0;
       return this;
     }
 
@@ -140,7 +146,7 @@
       const q = M4.point(this.m, p), r = this.rect || this.plain;
       this.floats.push(...q, ...this.normal(n), r[0] + u * r[2], r[1] + v * r[3]);
       const j = this.skin ? this.skin(q) : this.joint;
-      this.bytes.push(...this.ink, j[0], j[1], byte(j[2]), 0);
+      this.bytes.push(...this.ink, j[0], j[1], byte(j[2]), this.badge || this.team);
       return this.count++;
     }
 

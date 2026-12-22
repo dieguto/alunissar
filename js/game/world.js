@@ -1,6 +1,7 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Tudo o que existe na Lua do jogo, montado uma vez: relevo, camadas do desenho, nave, tripulação, sonda e
-// bandeiras. Não sabe de missão nem de teclas; os modos é que mexem nele.
+// bandeiras, mais as naves e os astronautas das outras nações quando há partida. Não sabe de missão, de regras nem
+// de teclas; os modos é que mexem nele.
 'use strict';
 
 (function () {
@@ -9,6 +10,10 @@
   // sonda torta, meio enterrada, com um painel caído ao lado
   const PROBE = { tilt: [0.7, 0.16, -0.2], sink: 0.1, panel: [2.7, 0.02, 1.5] };
   const NEAR_SHIP = 12, FLAGS_PER_FRAME = 6, LOOK_AROUND = 24 * M.DEG;
+  const STIFF = 75; // m: daqui para longe o pano de quem corre não precisa balançar
+  // quem passa entre a câmera e quem ela segue: m da linha de visada até onde some, até onde volta a aparecer inteiro,
+  // e que parte do corpo some
+  const VEIL = { in: 0.45, out: 1, most: 0.84 };
 
   class World {
     /**
@@ -45,7 +50,11 @@
         size: terrain.size,
         surface: new LUA.Surface(terrain),
         flags: [],
+        /** Bandeiras que o jato de uma nave derrubou no último quadro. */
+        knocked: [],
         marks: [],
+        rivals: [],
+        crews: [],
         serial: 1,
         turn: 0,
       });
@@ -53,19 +62,24 @@
 
     model(built) { return LUA.gl.model(this.gl, built); }
 
-    addLayers(audio) {
-      const { gl, renderer, terrain } = this;
+    /** As pedras deste relevo, com a zona de pouso e os locais varridos. @param {LUA.Terrain} terrain */
+    static rocks(terrain) {
       const clear = [
         { x: 0, z: 0, r: 48, max: 0.22 },
         ...CONFIG.sites.map(s => ({ x: s.x, z: s.z, r: 6, max: 0.12 })),
       ];
-      this.rocks = new LUA.Rocks({
+      return new LUA.Rocks({
         seed: CONFIG.seed,
         terrain,
         landforms: CONFIG.landforms,
         clear,
         placed: CONFIG.boulders,
       });
+    }
+
+    addLayers(audio) {
+      const { gl, renderer, terrain } = this;
+      this.rocks = World.rocks(terrain);
       // as marcas precisam estar prontas antes do chão
       this.tracks = new LUA.Tracks(gl, renderer.ground, terrain.size);
       renderer.layers.unshift(this.tracks);
@@ -76,27 +90,60 @@
       this.fx = new LUA.Effects({ tracks: this.tracks, dust: this.dust, audio, surface: this.surface });
     }
 
-    populate({ lander, cockpit, suit, dog, probe }) {
-      const { surface, rocks, fx } = this, solids = self => (x, z, r) => this.solids(x, z, r, self);
-      this.ship = new LUA.Ship({
-        mesh: lander,
-        cockpit,
+    /** Nave e astronauta de uma nação. */
+    crew(nation) {
+      const { surface, fx, meshes } = this;
+      const ship = new LUA.Ship({
+        mesh: meshes.lander,
+        cockpit: meshes.cockpit,
         surface,
         rocks: { solids: (x, z, r) => this.fixed(x, z, r) },
         fx,
         earth: this.renderer.sky.earth,
+        team: LUA.nationLook(nation, 'ship'),
       });
-      this.astronaut = new LUA.Astronaut({
+      const astronaut = new LUA.Astronaut({
         surface,
         fx,
-        solids: solids('astronaut'),
-        object: { mesh: suit, dust: 0.55, dustTop: 0.8, glow: 3 },
+        solids: (x, z, r) => this.solids(x, z, r, astronaut),
+        object: { mesh: meshes.suit, dust: 0.55, dustTop: 0.8, glow: 3, team: LUA.nationLook(nation, 'suit'), size: 1.6 },
       });
+      return { nation, ship, astronaut, out: false };
+    }
+
+    /** As outras nações desta partida. As equipes ficam guardadas de uma partida para outra. */
+    invite(nations) {
+      this.rivals = nations.map((nation, i) => {
+        if (!this.crews[i] || this.crews[i].nation !== nation) this.crews[i] = this.crew(nation);
+        const crew = this.crews[i];
+        crew.ship.reset();
+        crew.out = false;
+        return crew;
+      });
+      return this.rivals;
+    }
+
+    get ships() { return [this.ship, ...this.rivals.map(r => r.ship)]; }
+
+    /** Quem está do lado de fora agora. */
+    get people() {
+      return [
+        this.showAstronaut && this.astronaut, this.robot.out && this.robot, ...this.rivals.map(r => r.out && r.astronaut),
+      ].filter(Boolean);
+    }
+
+    populate({ lander, cockpit, suit, dog, probe }) {
+      const { surface, fx } = this;
+      this.meshes = { lander, cockpit, suit };
+      /** Quem joga. */
+      this.home = this.crew(CONFIG.nations[0]);
+      this.ship = this.home.ship;
+      this.astronaut = this.home.astronaut;
       this.robot = new LUA.Robot({
         surface,
         fx,
-        solids: solids('robot'),
-        object: { mesh: dog, dust: 0.5, dustTop: 0.35, glow: 3 },
+        solids: (x, z, r) => this.solids(x, z, r, this.robot),
+        object: { mesh: dog, dust: 0.5, dustTop: 0.35, glow: 3, size: 1.3 },
       });
       this.showAstronaut = false;
       this.showCabin = false;
@@ -113,15 +160,17 @@
         .solve(LUA.mat4.trs([site.x, y, site.z], q));
       this.probe = {
         at: [site.x, y, site.z],
-        object: { mesh: probe, rig, dust: 0.8, dustTop: 0.5, glow: 0 },
+        object: { mesh: probe, rig, dust: 0.8, dustTop: 0.5, glow: 0, size: 5 },
         solid: { x: site.x, y: y + 0.8, z: site.z, r: 0.62 },
       };
       this.reset();
     }
 
-    /** Lua limpa: sem bandeiras, pegadas nem pó no ar, só a marca do tombo da sonda. */
+    /** Lua limpa: sem bandeiras, visitas, pegadas nem pó no ar, só a marca do tombo da sonda. */
     reset() {
       this.flags = [];
+      this.knocked = [];
+      this.rivals = [];
       this.marks = [];
       this.dust.clear();
       this.tracks.clear();
@@ -138,11 +187,43 @@
 
     solids(x, z, r, self) {
       const list = this.fixed(x, z, r);
-      const ship = this.ship.lander;
-      const other = self === 'astronaut' ? this.robot.out && this.robot : this.showAstronaut && this.astronaut;
-      if (Math.hypot(ship.pos[0] - x, ship.pos[2] - z) < NEAR_SHIP) list.push(...ship.spheres());
-      if (other) list.push(other.sphere());
+      list.push(...this.hulls(x, z, NEAR_SHIP));
+      for (const who of this.people) {
+        if (who !== self && Math.hypot(who.pos[0] - x, who.pos[2] - z) < r + 2) list.push(who.sphere());
+      }
       return list;
+    }
+
+    /** Cascos das naves a até `r` metros. */
+    hulls(x, z, r) {
+      const list = [];
+      for (const { lander: l } of this.ships) {
+        if (Math.hypot(l.pos[0] - x, l.pos[2] - z) < r) list.push(...l.spheres());
+      }
+      return list;
+    }
+
+    /**
+     * O lugar mais plano e sem pedra a até `reach` metros de (x, z).
+     * @param {(x: number, z: number) => boolean} [fits] o que mais ele precisa ter
+     * @returns {number[]} [x, z]
+     */
+    flattest(x, z, reach, fits = () => true) {
+      let best = null;
+      for (let r = 0; r <= reach + 1e-6; r += reach / 7) for (let a = 0; a < (r ? 10 : 1); a++) {
+        const px = x + r * Math.cos(a * M.TAU / 10), pz = z + r * Math.sin(a * M.TAU / 10);
+        const score = this.terrain.normal(px, pz, 4.5)[1] - r * 0.0006 - Math.max(0, this.bump(px, pz)) * 0.05
+          - (this.fixed(px, pz, 6).length ? 1 : 0) - (fits(px, pz) ? 0 : 2);
+        if (!best || score > best.score) best = { score, x: px, z: pz };
+      }
+      return [best.x, best.z];
+    }
+
+    /** Quanto o chão sobe entre as pernas de uma nave pousada aqui (m): calombo encosta na barriga dela. */
+    bump(x, z) {
+      const { terrain } = this, r = 4;
+      const around = [[r, 0], [-r, 0], [0, r], [0, -r]].reduce((s, [a, b]) => s + terrain.height(x + a, z + b), 0) / 4;
+      return terrain.height(x, z) - around;
     }
 
     // ---- bandeiras ----------------------------------------------------------------------------------------
@@ -155,11 +236,11 @@
       if (!actor.walker.grounded || actor.busy) return 'air';
       if (this.surface.onRamp(x, z)
         || this.surface.onRamp(actor.pos[0], actor.pos[2])
-        || this.ship.lander.spheres().some(s => near(s, s.r + 0.3))) {
+        || this.hulls(x, z, NEAR_SHIP).some(s => near(s, s.r + 0.3))) {
         return 'ship';
       }
       if (this.terrain.normal(x, z, 0.4)[1] < 0.8) return 'steep';
-      if (this.flags.some(f => Math.hypot(f.pos[0] - x, f.pos[2] - z) < 0.8)) return 'flag';
+      if (this.flags.some(f => !f.held && Math.hypot(f.pos[0] - x, f.pos[2] - z) < 0.8)) return 'flag';
       if (near(this.probe.solid, 1)) return 'probe';
       const stones = [...this.rocks.near(0, x, z, 6), ...this.rocks.near(1, x, z, 1), ...this.rocks.placed];
       return stones.some(s => near(s, s.r * 0.95)) ? 'rock' : null;
@@ -200,45 +281,85 @@
       return flag;
     }
 
-    /** O jato do motor empurra e derruba o que está perto. @returns {number} quantas caíram agora */
+    /** O jato dos motores empurra e derruba o que está perto. @returns {LUA.Flag[]} as que caíram agora */
     blowFlags() {
-      const l = this.ship.lander, low = Math.max(l.altitude, 0), push = l.throttle * M.sat(1 - low / 32);
-      let fallen = 0;
-      for (const f of this.flags) {
-        const d = [f.pos[0] - l.pos[0], 0, f.pos[2] - l.pos[2]];
-        const far = Math.max(V.len(d), 1);
-        const power = far < 70 ? push * 34 / (1 + (far / 8) ** 2) : 0;
-        f.wind = power > 0.08 ? V.mul(d, power / far) : [0, 0, 0];
-        if (power > 7 && f.knock(d)) fallen++;
-      }
-      return fallen;
+      const jets = this.ships.map(({ lander: l }) => ({
+        at: l.pos, push: l.throttle * M.sat(1 - Math.max(l.altitude, 0) / 32),
+      })).filter(j => j.push > 0);
+      return this.flags.filter(f => {
+        f.wind = [0, 0, 0];
+        for (const { at, push } of jets) {
+          const d = [f.pos[0] - at[0], 0, f.pos[2] - at[2]];
+          const far = Math.max(V.len(d), 1);
+          const power = far < 70 ? push * 34 / (1 + (far / 8) ** 2) : 0;
+          if (power > 0.08) f.wind = V.mad(f.wind, d, power / far);
+          if (power > 7 && f.knock(d)) return true;
+        }
+        return false;
+      });
     }
 
     // ---- quadro a quadro ----------------------------------------------------------------------------------
     update(dt, time, near) {
       this.dust.tick(time, near);
+      this.fx.tick(dt);
       const g = LUA.tune.gravity;
-      this.ship.update(dt, g);
-      this.waveFlags(dt, g);
+      for (const s of this.ships) s.update(dt, g);
+      this.knocked = this.blowFlags();
+      this.waveFlags(dt, g, near);
       this.probe.object.glow = (time * 0.7) % 1 < 0.12 ? 1.5 : 0; // a luz da sonda ainda pisca
     }
 
-    /** Move o pano das bandeiras acordadas. Se forem muitas elas se revezam, com o tempo acumulado de cada uma. */
-    waveFlags(dt, gravity) {
-      const awake = this.flags.filter(f => !f.asleep), turns = Math.ceil(awake.length / FLAGS_PER_FRAME);
+    /**
+     * Move o pano das bandeiras acordadas. As que alguém tem na mão andam em todo quadro; as outras, se forem muitas,
+     * se revezam, com o tempo acumulado de cada uma.
+     */
+    waveFlags(dt, gravity, near) {
+      const waving = [];
+      for (const f of this.flags) {
+        const handled = f.held || f.tug || f.glide || !f.done;
+        if (!handled && !f.asleep) waving.push(f);
+        else if (handled && near && V.dist(f.pos, near) > STIFF) f.drag(dt, gravity);
+        else f.update(dt, gravity);
+      }
+      const turns = Math.ceil(waving.length / FLAGS_PER_FRAME);
       this.turn = (this.turn + 1) % Math.max(turns, 1);
-      awake.forEach((f, i) => { if (i % turns === this.turn) f.update(dt * turns, gravity); });
-      for (const f of this.flags) if (f.asleep) f.update(dt, gravity);
+      waving.forEach((f, i) => { if (i % turns === this.turn) f.update(dt * turns, gravity); });
     }
 
-    /** Objetos com ossos que aparecem agora. */
-    objects() {
-      const list = [this.ship.object, this.probe.object];
+    /**
+     * Quanto esconder de um corpo para ele não tapar a vista.
+     * @param {number[]} p os pés dele @param {number} tall m @param {number[]} eye a câmera @param {number[]} at o que
+     * ela segue
+     */
+    static veil([x, y, z], tall, eye, at) {
+      const way = V.sub(at, eye), long = V.len(way), k = V.dot(V.sub([x, at[1], z], eye), way) / (long * long);
+      if (k > 1) return 0;
+      const on = V.mad(eye, way, Math.max(k, 0)), off = V.dist(on, [x, M.clamp(on[1], y + 0.3, y + tall), z]);
+      return VEIL.most * (1 - M.smooth(VEIL.in, VEIL.out, off)) * M.smooth(0.35, 0.8, (1 - k) * long);
+    }
+
+    /**
+     * Objetos com ossos que aparecem agora.
+     * @param {{eye: number[], at: number[], who: LUA.Astronaut|LUA.Robot}|null} [sight] linha de visada que ninguém,
+     * fora `who`, deve tapar: quem fica no meio aparece pontilhado
+     */
+    objects(sight = null) {
+      for (const p of this.people) {
+        const hide = sight && p !== sight.who ? World.veil(p.pos, p.walker.spec.height, sight.eye, sight.at) : 0;
+        p.object.veil = hide;
+        if (p.load) p.load.veil = hide;
+      }
+      const list = [...this.ships.map(s => s.object), this.probe.object];
       if (this.showCabin) list.push(this.ship.cabin);
       if (this.showAstronaut) list.push(this.astronaut.object);
+      for (const r of this.rivals) if (r.out) list.push(r.astronaut.object);
       if (this.robot.state !== 'stowed' || this.ship.bay > 0) list.push(this.robot.object);
       return list;
     }
+
+    /** Chamas de todas as naves. */
+    flames() { return this.ships.flatMap(s => s.flames()); }
 
     /** Quanto sol chega perto de um ponto, de 0 a 1. */
     daylight(p) {

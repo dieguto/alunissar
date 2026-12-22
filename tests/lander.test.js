@@ -109,3 +109,11 @@ test('sem combustível o motor morre e avisa uma vez', () => {
   assert.strictEqual(s.throttle, 0);
   assert.strictEqual(s.events.filter(e => e.type === 'dry').length, 1);
 });
+test('calombo embaixo da barriga: as pernas ficam no ar e mesmo assim o pouso termina', () => {
+  const at = [6.47, -165.3]; // aqui o chão entre as pernas é um palmo mais alto que em volta
+  const s = new LUA.Lander({ terrain: moon }).place({ pos: [at[0], moon.height(...at) + 60, at[1] - 40], vel: [0, -4, 0] });
+  const t = fly(s, 60, () => LUA.autopilot(s, at, moon.size), q => q.landed || q.crashed);
+  assert.strictEqual(s.crashed, null);
+  assert.ok(s.landed, `em ${t.toFixed(0)} s ainda escorrega a ${Math.hypot(...s.vel).toFixed(2)} m/s`);
+  assert.ok(t < 35 && s.tilt < 0.2, `${t} s, inclinada ${s.tilt}`);
+});

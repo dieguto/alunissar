@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// Física da nave Jaci: corpo rígido com massa que cai conforme o combustível queima, um motor que só
+// Física da nave: corpo rígido com massa que cai conforme o combustível queima, um motor que só
 // empurra para cima da própria nave e jatos que só giram. Para andar de lado é preciso inclinar, e para
 // parar, inclinar para o outro lado: não há ar que freie.
 //
@@ -142,8 +142,9 @@
       this.w = V.mad(this.w, ground.torque, dt / inertia);
       this.pos = V.mad(this.pos, this.vel, dt);
       this.q = Q.spin(this.q, this.w, dt);
-      this.hullHits();
-      if (ground.feet >= 3 && thrust === 0 && V.len(this.vel) < 0.045 && V.len(this.w) < 0.03) {
+      const belly = this.hullHits(dt, gravity);
+      if (this.crashed) return;
+      if ((ground.feet >= 3 || belly) && thrust === 0 && V.len(this.vel) < 0.045 && V.len(this.w) < 0.03) {
         this.still += dt;
         if (this.still > 0.7) {
           this.landed = true;
@@ -295,18 +296,30 @@
       }
     }
 
-    /** O corpo da nave encostando no chão ou em pedra. */
-    hullHits() {
+    /**
+     * O corpo da nave encostando no chão ou em pedra.
+     * @returns {boolean} está apoiada de barriga num calombo, com as pernas no ar: ali também se para
+     */
+    hullHits(dt, gravity) {
+      let belly = false;
       for (const s of this.anchors.hull.slice(0, 3)) {
         const at = this.point(s.at), deep = this.terrain.height(at[0], at[2]) + s.r - at[1];
         if (deep <= 0) continue;
         if (-this.vel[1] > 2 || Math.hypot(this.vel[0], this.vel[2]) > 2.5 || deep > 0.8) return this.crash('casco');
         this.pos[1] += deep;
         this.vel[1] = Math.max(this.vel[1], 0);
+        belly = true;
+      }
+      if (belly) { // o casco também raspa: atrito vezes peso, enquanto houver velocidade
+        const v = Math.hypot(this.vel[0], this.vel[2]), k = v > 0 ? Math.max(0, 1 - LEG.friction * gravity * dt / v) : 0;
+        this.vel[0] *= k;
+        this.vel[2] *= k;
+        this.w = V.mul(this.w, Math.exp(-3 * dt));
       }
       for (const s of this.solids(this.pos[0], this.pos[2], 3)) {
-        if (V.dist([s.x, s.y, s.z], this.point([0, -0.9, 0])) < s.r + 1.9) return this.crash('pedra');
+        if (V.dist([s.x, s.y, s.z], this.point([0, -0.9, 0])) < s.r + 1.9) this.crash('pedra');
       }
+      return belly;
     }
 
     crash(why) {

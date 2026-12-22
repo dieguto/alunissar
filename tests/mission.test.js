@@ -11,8 +11,8 @@ const at = id => sites.find(s => s.id === id);
 const flag = (id, by = 'astronaut', off = 0) => ({ x: at(id).x + off, z: at(id).z, by });
 
 test('uma bandeira dentro do raio cumpre o local, uma só vez', () => {
-  const m = make(), a = m.plant(flag('jaci', 'astronaut', 19)), b = m.plant(flag('jaci'));
-  assert.strictEqual(a.site.id, 'jaci');
+  const m = make(), a = m.plant(flag('iara', 'astronaut', 19)), b = m.plant(flag('iara'));
+  assert.strictEqual(a.site.id, 'iara');
   assert.ok(a.first);
   assert.strictEqual(b.site, null);
   assert.strictEqual(m.doneCount, 1);

@@ -9,7 +9,7 @@
 <script>
   const audio = new LUA.Audio({ volume: () => 0.8, music: () => 0.5 }), pads = document.getElementById('pads'); let mode = 'title';
   const add = (label, act) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { audio.start(); act(); }; pads.append(b); };
-  LUA.Audio.effects.forEach(n => add(n, () => audio.play(n))); add('voz', () => audio.voice('Jaci, aqui é Alcântara. Pouso confirmado, parabéns!'));
+  LUA.Audio.effects.forEach(n => add(n, () => audio.play(n))); add('voz', () => audio.voice('14-Bis, aqui é Alcântara. Pouso confirmado, parabéns!'));
   ['title', 'flight', 'walk', 'robot'].forEach(m => add('modo ' + m, () => { mode = m; })); setInterval(() => audio.update(0.05, { mode, throttle: mode === 'flight' ? 0.5 : 0, robotSpeed: mode === 'robot' ? 3 : 0, effort: 0.3 }), 50);
   window.ready = true;
 </script>

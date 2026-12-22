@@ -30,7 +30,6 @@
   const HEAD = [0, HIP_Y + 0.19, -0.5];
   const TAIL = [0, HIP_Y + 0.07, 0.42];
   const ARM = { base: [0, HIP_Y + 0.15, -0.27], upper: 0.44, lower: 0.46 }, RACK = 6;
-  const REACH = L * 2 * 0.985;
 
   const BONES = [
     { name: 'body', at: [0, HIP_Y, 0] },
@@ -619,11 +618,13 @@
       hop: T.robot_hop,
       stance: T.robot_stance,
       grip: T.robot_grip,
-      airGrip: T.air_grip,
+      airGrip: T.robot_air,
       jumpMin: T.robot_jump * 0.6,
       jumpMax: T.robot_jump,
       charge: 0.35,
       turn: 7,
+      spin: 4.5,
+      twist: 24,
       radius: 0.42,
       height: 0.85,
       stride: 0.78,

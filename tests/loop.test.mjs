@@ -19,7 +19,7 @@ before(async () => {
 after(() => page.close());
 
 test('o botão começa a partida, e W anda', async () => {
-  await page.eval('document.getElementById("start-landed").click()');
+  await page.eval('game.menu.change("nations", 1); document.getElementById("start-landed").click()');
   await page.until('game.modeName === "walk" && !game.fading', 8000);
   const from = await where();
   await hold('KeyW', 1800);
@@ -56,3 +56,19 @@ test('o desenho não fica preto', async () => {
   assert.ok(light > 12, `brilho médio ${light.toFixed(1)}`);
 });
 test('nada reclamou no console', () => assert.deepStrictEqual(page.errors, []));
+test('um quadro com erro passa; erro em todo quadro mostra o motivo, em vez de uma imagem parada', async () => {
+  const trouble = times => page.eval(`(() => {
+    const { rules } = game, { update } = Object.getPrototypeOf(rules);
+    let left = ${times};
+    rules.update = function (dt) { if (left-- > 0) throw new Error('de propósito'); update.call(this, dt); };
+  })()`);
+  await trouble(5);
+  const t = await page.eval('game.time');
+  await page.sleep(600);
+  assert.ok(await page.eval('!game.stopped') && await page.eval('game.time') > t, 'uma falha curta parou o jogo');
+  await trouble(1e9);
+  for (let i = 0; i < 100 && !await page.eval('!!game.stopped'); i++) await page.sleep(50);
+  const text = await page.eval('document.querySelector("[data-for=broken]").innerText');
+  assert.match(text, /O jogo parou/);
+  assert.match(text, /de propósito/);
+});

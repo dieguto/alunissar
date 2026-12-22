@@ -7,6 +7,10 @@
 (function () {
   const LUA = window.LUA = window.LUA || {};
   const G = LUA.gl, MAX_BONES = 32;
+  const SIZE = 60; // m: raio de quem não diz o seu (`size`), folgado o bastante para nunca sumir à toa
+
+  /** Centro de um objeto no mundo: a junta do primeiro osso. */
+  const center = ({ rig: { world: [w] } }) => [w[12], w[13], w[14]];
 
   const SKIN = `
 layout(location = 0) in vec3 aPos;
@@ -27,6 +31,9 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec4 aColor;
 layout(location = 4) in vec4 aMat;
 uniform int uSkip; // um bit por osso que não aparece
+uniform bool uTeam; // pintura da nação: sem ela valem as cores do modelo
+uniform vec3 uTint[3];
+uniform vec4 uTeamUv; // deslocamento no atlas até a bandeira e até o nome da nave
 out vec3 vRel, vRest, vNormal, vRestNormal;
 out vec2 vUv;
 out vec4 vColor, vMat;
@@ -35,8 +42,9 @@ void main() {
   vRest = aPos;
   vNormal = skinDir(aNormal);
   vRestNormal = aNormal;
-  vUv = aUv;
-  vColor = aColor;
+  int team = uTeam ? int(aBone.w) : 0;
+  vUv = aUv + (team == 3 ? uTeamUv.xy : team == 4 ? uTeamUv.zw : vec2(0));
+  vColor = vec4(team == 1 ? uTint[0] : team == 2 ? uTint[1] : team == 5 ? uTint[2] : aColor.rgb, aColor.a);
   vMat = aMat;
   gl_Position = uViewProj * vec4(bend(vRel), 1.);
   if ((uSkip >> int(aBone.z < 128. ? aBone.x : aBone.y) & 1) == 1) gl_Position = vec4(0, 0, 2, 1);
@@ -55,6 +63,7 @@ in vec4 vColor, vMat;
 uniform sampler2D uAtlas;
 uniform vec4 uBase; // altura do chão embaixo, poeira (0 a 1), até que altura ela sobe (m), brilho das luzes próprias
 uniform vec3 uGroundLight; // luz que o chão em volta devolve
+uniform float uVeil; // parte dos pontos que não aparece, de quem está na frente da câmera
 // de frente para a luz, uma peça branca é 30 vezes mais clara que o chão rasante: a foto não aguenta
 const float SUN_ON_THINGS = .25;
 
@@ -86,6 +95,7 @@ vec3 crumple(vec3 p, out float crease) {
 }
 
 void main() {
+  if (dither() < uVeil) discard;
   vec4 ink = texture(uAtlas, vUv);
   vec3 albedo = mix(pow(vColor.rgb, vec3(2.2)), pow(ink.rgb / max(ink.a, 1e-3), vec3(2.2)), ink.a);
   float metal = vMat.x * (1. - ink.a), rough = mix(vMat.y, max(vMat.y, .45), ink.a);
@@ -143,9 +153,8 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(skin(aPos), 1.)).x
   G.source('objectDepth', DEPTH_VS, DEPTH_FS);
 
   class Objects {
-    constructor(gl, terrain) {
-      this.gl = gl;
-      this.terrain = terrain;
+    constructor(gl, terrain, renderer) {
+      Object.assign(this, { gl, terrain, renderer });
       this.program = G.program(gl, 'object');
       this.depth = G.program(gl, 'objectDepth');
       G.bind(
@@ -158,7 +167,7 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(skin(aPos), 1.)).x
       p.use();
       gl.uniform1i(p.u.uCascade, cascade);
       for (const o of scene.objects) {
-        if (o.noShadow) continue;
+        if (o.noShadow || !this.renderer.inShadow(scene, cascade, center(o), o.size || SIZE)) continue;
         gl.uniformMatrix4fv(p.u.uBones, false, o.rig.palette(scene.camera.eye));
         o.mesh.draw();
       }
@@ -177,9 +186,8 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(skin(aPos), 1.)).x
       const { gl, program: p, terrain } = this;
       p.use();
       for (const o of scene.objects) {
-        const w = o.rig.world[0];
-        const x = w[12];
-        const z = w[14];
+        const at = center(o), [x, , z] = at;
+        if (!this.renderer.inView(scene, at, o.size || SIZE)) continue;
         const g = this.groundLight(x, z, scene.sun.power);
         gl.uniformMatrix4fv(p.u.uBones, false, o.rig.palette(scene.camera.eye));
         gl.uniform4f(
@@ -188,6 +196,12 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(skin(aPos), 1.)).x
         );
         gl.uniform3f(p.u.uGroundLight, g, g * 0.975, g * 0.93);
         gl.uniform1i(p.u.uSkip, o.skip || 0);
+        gl.uniform1f(p.u.uVeil, o.veil || 0);
+        gl.uniform1i(p.u.uTeam, o.team ? 1 : 0);
+        if (o.team) {
+          gl.uniform3fv(p.u.uTint, o.team.tint);
+          gl.uniform4fv(p.u.uTeamUv, o.team.uv);
+        }
         o.mesh.draw();
       }
     }

@@ -5,6 +5,7 @@
 (async function () {
   const LUA = window.LUA, $ = id => document.getElementById(id), canvas = $('view');
   const SLICE = 24, LONGEST = 1 / 20; // ms de trabalho por fatia do carregamento; maior passo de tempo (s)
+  const STUBBORN = 30;                // quadros seguidos com erro até desistir
 
   /** Níveis de imagem. No automático o jogo desce um nível quando os quadros atrasam. */
   const LEVELS = [
@@ -64,9 +65,12 @@
     if (game) game.camera.shaking = s.shake;
     if (quality && name === 'quality') quality.choose(s.quality);
     if (game && name === 'muted') game.hud.toast(s.muted ? 'Som desligado' : 'Som ligado', 1.2);
+    if (game && name === 'nations') audio.play('ui');
   }
 
-  function fail(text) {
+  /** Tela sem volta: daqui só recarregando a página. */
+  function fail(title, text) {
+    $('broken-title').textContent = title;
     $('broken-text').textContent = text;
     menu.show('broken');
   }
@@ -95,7 +99,7 @@
     settle(menu.settings);
   } catch (err) {
     console.error(err);
-    fail(/WebGL2/.test(err.message) ? LUA.text.noWebgl : 'Algo quebrou ao montar a Lua: ' + err.message);
+    fail(LUA.text.broken.boot, /WebGL2/.test(err.message) ? LUA.text.noWebgl : LUA.text.broken.loading(err));
     return;
   }
 
@@ -107,13 +111,13 @@
       act();
     };
   };
-  press('start', () => game.begin());
-  press('start-landed', () => game.begin({ landed: true }));
+  press('start', () => game.begin({ nations: menu.settings.nations }));
+  press('start-landed', () => game.begin({ landed: true, nations: menu.settings.nations }));
   press('resume-save', () => game.begin({ saved: true }));
   press('resume', () => game.pause(false));
   press('restart', () => {
     audio.pause(false);
-    game.begin();
+    game.again();
   });
   press('quit', () => {
     audio.pause(false);
@@ -133,24 +137,37 @@
   canvas.addEventListener('webglcontextlost', e => {
     e.preventDefault();
     game.stopped = true;
-    fail('A placa de vídeo reiniciou. Recarregue a página: a missão gravada continua lá.');
+    fail(LUA.text.broken.play, LUA.text.broken.gpu);
   });
 
   // ---- laço
-  let last = performance.now(), still = 0;
+  let last = performance.now(), still = 0, failures = 0;
 
   /** Um quadro. Em pausa a imagem não muda, então só se redesenha de vez em quando. */
+  function tick(gap) {
+    game.update(Math.min(gap, LONGEST));
+    still = game.paused ? still + 1 : 0;
+    if (still > 2 && still % 20) return;
+    game.draw();
+    quality.measure(gap);
+  }
+
+  /** O laço. Um quadro com erro passa batido; erro em todo quadro vira uma tela que diz o motivo, não uma imagem parada. */
   function frame(now) {
     if (game.stopped) return;
     requestAnimationFrame(frame);
     const gap = Math.max(0, (now - last) / 1000);
     last = now;
     if (game.manual) return; // os testes andam com o relógio na mão
-    game.update(Math.min(gap, LONGEST));
-    still = game.paused ? still + 1 : 0;
-    if (still > 2 && still % 20) return;
-    game.draw();
-    quality.measure(gap);
+    try {
+      tick(gap);
+      failures = 0;
+    } catch (err) {
+      console.error(err);
+      if (++failures < STUBBORN) return;
+      game.stopped = true;
+      fail(LUA.text.broken.play, LUA.text.broken.loop(err));
+    }
   }
 
   window.game = game;

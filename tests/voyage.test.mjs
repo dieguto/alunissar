@@ -6,7 +6,10 @@ import { openGame } from '../tools/player.mjs';
 
 let page;
 const state = () => page.eval('play.state()');
-before(async () => { page = await openGame({ width: 480, height: 270 }); });
+before(async () => {
+  page = await openGame({ width: 480, height: 270 });
+  await page.eval('game.menu.change("nations", 1)'); // sozinho: o passeio, que é o que se grava
+});
 after(() => page.close());
 
 test('abre na tela de título, sem erro', async () => {
@@ -50,7 +53,7 @@ test('desce a escada e fica de pé ao lado da nave', async () => {
   assert.ok(Math.abs(s.me[1] - ground) < 0.03);
 });
 test('correndo, F para o corpo antes de fincar e o mastro fica na frente dele', async () => {
-  await page.eval('play.go(-20, -24, 1.5, 30); play.plant()');
+  await page.eval('play.go(-20, -24, 1.5, 30, true); play.plant()');
   const d = await page.eval(`{
     const a = game.world.astronaut, f = game.world.flags[0], to = LUA.v3.sub(f.pos, a.pos);
     ({ far: Math.hypot(to[0], to[2]), ahead: LUA.v3.dot(to, a.ahead) });

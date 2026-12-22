@@ -47,9 +47,18 @@
     crouch: [-34, 24, 26],
     use: [58, 6, 52],
     wave: [18, 128, 46],
+    balance: [14, 84, 26],
+    shove: [86, 4, 12],
+    cheer: [158, -30, 14],
   };
+  // bandeira de quem leva uma: presa ao lado da mochila, um pouco deitada, com a vareta para trás e para a direita
+  // slip: m que o mastro escorre pelas alças no mortal, senão de cabeça para baixo a ponta tocaria o chão
+  const MOUNT = { at: [0.2, 0.98, 0.43], turn: Q.mul(Q.x(8 * DEG), Q.y(-54 * DEG)), slip: 0.32 };
   // inclinação do tronco (graus): a mochila puxa para trás e o corpo compensa
-  const LEAN = { idle: 3, walk: 9, lope: 13, crouch: 24 };
+  const LEAN = { idle: 3, walk: 8, lope: 9, crouch: 24 };
+  // quanto da inclinação de equilíbrio (atan de aceleração sobre gravidade) o tronco mostra, e os limites (rad)
+  const TILT = { share: 0.72, ahead: 0.5, back: -0.36, side: 0.36 };
+  const HEEL_IN = 0.42; // m que o pé pousa fora do prumo para cada g de aceleração
   const SPRING = { k: 58, c: 8.5 }; // molas dos braços
 
   // ---- malha -----------------------------------------------------------------------------------------------
@@ -57,7 +66,7 @@
     suit: { color: '#bfbcb2', rough: 0.85, cloth: 0.9 },
     suitDark: { color: '#a9a69c', rough: 0.85, cloth: 0.8 },
     shell: { color: '#c6c3ba', rough: 0.4 },
-    pack: { color: '#b7b4aa', rough: 0.7, cloth: 0.5 },
+    pack: { color: '#b7b4aa', rough: 0.7, cloth: 0.5, team: 5 },
     glove: { color: '#6d6e70', rough: 0.8, cloth: 0.5 },
     tip: { color: '#3d6f96', rough: 0.6 },
     sole: { color: '#5d646b', rough: 0.85 },
@@ -67,8 +76,8 @@
     hose: { color: '#83858a', rough: 0.55, cloth: 0.2 },
     dark: { color: '#26272b', rough: 0.5 },
     visor: { color: '#e8a634', metal: 1, rough: 0.05 },
-    green: { color: '#128a47', rough: 0.8, cloth: 0.6 },
-    yellow: { color: '#f2c200', rough: 0.8, cloth: 0.6 },
+    green: { color: '#128a47', rough: 0.8, cloth: 0.6, team: 1 },
+    yellow: { color: '#f2c200', rough: 0.8, cloth: 0.6, team: 2 },
     lamp: { color: '#fff4d8', glow: 1 },
     led: { color: '#63ff9c', glow: 0.7 },
   };
@@ -175,7 +184,7 @@
       .pop()
       .push()
       .move(0, 1.13, 0.407)
-      .decal('jaci')
+      .decal('nave-brasil')
       .plate(0.22, 0.069)
       .pop()
       .decal();
@@ -473,6 +482,8 @@
 
   class AstronautBody {
     static get BONES() { return BONES; }
+    /** Medidas que as poses de astronaut-stunts.js também usam. */
+    static get SHAPE() { return { SIDES, NAME, HIPS, CHEST, LEG, ARM }; }
 
     /** Monta a malha do traje. */
     static build() {
@@ -494,6 +505,7 @@
       this.fresh = true;
       this.arms = SIDES.map(() => ARMS.idle.map(a => new Spring(a * DEG)));
       this.clock = 0;
+      this.slip = 0;
       this.smooth = {
         lean: LEAN.idle * DEG,
         roll: 0,
@@ -508,12 +520,20 @@
       this.last = [0, 0, 0];
       this.acc = [0, 0, 0];
       this.takeoff = null;
+      this.kind = 'free';
+      this.settle = new LUA.Settle(this.rig);
+      /** Raiz do corpo no mundo, no último quadro. */
+      this.root = { p: [0, 0, 0], q: Q.id() };
       this.view = { pos: [0, 1.7, 0], fwd: [0, 0, -1], up: [0, 1, 0] };
     }
 
     /** Esquece os apoios: use depois de mudar o corpo de lugar de uma vez. */
     reset() {
       this.fresh = true;
+      this.kind = 'free';
+      this.limbs = this.guide = this.memory = null;
+      this.slip = 0;
+      this.settle.drop();
       return this;
     }
 
@@ -521,15 +541,38 @@
      * Avança a animação.
      * @param {number} dt
      * @param {{pos: number[], yaw: number, yawRate: number, vel: number[], grounded: boolean, crouch: number,
-     * impact: number, gait: {mode: string, phase: number, lead: number},
-     * look?: {yaw: number, pitch: number}, effort?: number, action?: object}} s estado do Walker, para onde a
-     * cabeça olha (relativo ao corpo) e a ação em curso:
-     * { type: 'plant', t, grips: [esquerda, direita] } · { type: 'climb', feet: [e, d], hands: [e, d] } · { type:
-     * 'wave', t } · { type: 'use', t }
+     * impact: number, gait: {mode: string, phase: number, lead: number}, tilt?: number[],
+     * look?: {yaw: number, pitch: number}, effort?: number, action?: object, flip?: LUA.Flip, tumble?: LUA.Tumble,
+     * rise?: LUA.Rise}} s estado do Walker, para onde a cabeça olha (relativo ao corpo), o mortal, a queda ou o
+     * levantar, se houver, e a ação em curso:
+     * { type: 'plant' | 'lift', t, grips: [esquerda, direita] } · { type: 'climb', feet: [e, d], hands: [e, d] } ·
+     * { type: 'wave' | 'use' | 'shove' | 'cheer' | 'balance', t }
      * @returns {Array<{side: number, pos: number[], yaw: number, strength: number}>} passos dados neste quadro
      */
     update(dt, s) {
-      const steps = [];
+      const steps = [], kind = LUA.Stunts.kind(s), was = this.kind;
+      this.clock += dt;
+      this.slip = damp(this.slip, kind === 'flip' ? MOUNT.slip : 0, 9, dt);
+      if (kind !== was) {
+        this.kind = kind;
+        if (kind === 'free') this.memory = null;
+        this.settle.start(LUA.Stunts.SETTLE[kind]);
+        if (was !== 'flip') this.last = s.vel;
+      }
+      const root = this.root = kind === 'free' ? this.stand(dt, s, steps) : LUA.Stunts.pose(kind, this, dt, s);
+      this.settle.apply(dt, root.p, root.q);
+      const { rig } = this;
+      rig.solve(LUA.mat4.trs(root.p, root.q));
+      this.view = {
+        pos: rig.point('head', EYE),
+        fwd: V.norm(rig.dir('head', [0, 0, -1])),
+        up: V.norm(rig.dir('head', [0, 1, 0])),
+      };
+      return steps;
+    }
+
+    /** De pé: parado, andando, correndo ou no ar. @returns {{p: number[], q: number[]}} raiz do corpo no mundo */
+    stand(dt, s, steps) {
       const w = this.smooth;
       const turn = Q.y(s.yaw);
       const ahead = Q.rotate(turn, [0, 0, -1]);
@@ -538,7 +581,6 @@
       const action = s.action || null;
       const climbing = !!action && action.type === 'climb';
       const body = { ...s, turn, ahead, right, speed };
-      this.clock += dt;
       if (this.fresh) {
         this.feet.forEach((f, i) => {
           const n = this.neutral(body, i);
@@ -558,7 +600,7 @@
       if (climbing) {
         this.feet.forEach((f, i) => f.carry(action.feet[i], s.yaw));
       } else if (!s.grounded) {
-        this.fly(body);
+        this.fly(dt, body);
       } else {
         this.walk(dt, body, steps);
       }
@@ -568,14 +610,7 @@
       this.spine(dt, body, climbing);
       this.legs(body);
       this.reachArms(dt, body, action);
-      this.rig.solve(LUA.mat4.trs(s.pos, turn));
-      const head = this.rig;
-      this.view = {
-        pos: head.point('head', EYE),
-        fwd: V.norm(head.dir('head', [0, 0, -1])),
-        up: V.norm(head.dir('head', [0, 1, 0])),
-      };
-      return steps;
+      return { p: s.pos, q: turn };
     }
 
     /**
@@ -635,20 +670,23 @@
     }
 
     /** Voo: as pernas ficam para trás no impulso, recolhem no alto e esticam para a frente antes do toque. */
-    fly(b) {
+    fly(dt, b) {
       const back = Q.conj(b.turn);
       const { gait } = b;
       const p = gait.phase;
       const lope = gait.mode === 'lope';
       if (!this.takeoff) this.takeoff = this.feet.map(f => Q.rotate(back, V.sub(f.at, b.pos)));
       const local = Q.rotate(back, b.vel), stance = LUA.tune.stance_time;
+      // o pé pousa do lado de onde vem o empurrão: atrás de quem acelera, à frente de quem freia
+      const tilt = b.tilt || [0, 0];
+      const pull = V.limit(V.mul(Q.rotate(back, [tilt[0], 0, tilt[1]]), HEEL_IN / LUA.tune.gravity), 0.36);
       this.feet.forEach((f, i) => {
         const lead = i === gait.lead ? 1 : -1;
         const reach = lope ? Math.min(0.46, b.speed * stance * 0.5) : 0.06;
         const dir = b.speed > 0.2 ? [local[0] / b.speed, local[2] / b.speed] : [0, -1];
         const land = [
-          LEG.x * SIDES[i] * 1.1 + dir[0] * (reach + lead * 0.14 * (lope ? 1 : 0)), 0,
-          dir[1] * (reach + lead * 0.14 * (lope ? 1 : 0)),
+          LEG.x * SIDES[i] * 1.1 + dir[0] * (reach + lead * 0.14 * (lope ? 1 : 0)) - pull[0], 0,
+          dir[1] * (reach + lead * 0.14 * (lope ? 1 : 0)) - pull[2],
         ];
         const k = smooth(0.12, 0.92, p);
         const tuck = (lope ? 0.17 + 0.05 * lead : 0.13) * Math.sin(Math.PI * Math.min(1, p * 1.05));
@@ -656,7 +694,8 @@
         rel[1] = Math.max(rel[1], 0) + tuck;
         const at = V.add(b.pos, Q.rotate(b.turn, rel)), floor = this.groundAt(at[0], at[2]);
         at[1] = Math.max(at[1], floor);
-        f.carry(at, b.yaw - SIDES[i] * 0.08);
+        // a bota sai do chão com o rumo em que estava plantada e acompanha o corpo no ar
+        f.carry(at, M.dampAngle(f.yaw, b.yaw - SIDES[i] * 0.08, 11, dt));
       });
     }
 
@@ -665,12 +704,19 @@
       const w = this.smooth;
       const sway = Math.sin(b.gait.phase * TAU) * w.move * (1 - w.lope);
       const breath = Math.sin(this.clock * 1.5) * 0.004;
+      // quem acelera se inclina até a reta entre o pé e o corpo apontar para a soma da gravidade com o empurrão
+      const tilt = b.tilt ? [b.tilt[0], 0, b.tilt[1]] : null, g = LUA.tune.gravity;
+      const into = tilt
+        ? clamp(Math.atan(V.dot(tilt, b.ahead) / g) * TILT.share, TILT.back, TILT.ahead)
+        : clamp(V.dot(this.acc, b.ahead) * 0.025, -0.16, 0.16);
+      const over = tilt
+        ? clamp(-Math.atan(V.dot(tilt, b.right) / g) * TILT.share, -TILT.side, TILT.side)
+        : clamp(-V.dot(this.acc, b.right) * 0.03, -0.2, 0.2);
       const lean = (lerp(lerp(LEAN.idle, LEAN.walk, w.move), LEAN.lope, w.lope)
-        + LEAN.crouch * b.crouch * (b.grounded ? 1 : 0.3)) * DEG
-        + clamp(V.dot(this.acc, b.ahead) * 0.025, -0.16, 0.16);
+        + LEAN.crouch * b.crouch * (b.grounded ? 1 : 0.3)) * DEG + into;
       const slope = b.grounded && !climbing ? this.slope(b) : 0;
       w.lean = damp(w.lean, climbing ? 0.1 : lean + slope * 0.35, 9, dt);
-      w.roll = damp(w.roll, clamp(-V.dot(this.acc, b.right) * 0.03, -0.2, 0.2) - sway * 0.045, 9, dt);
+      w.roll = damp(w.roll, over - sway * 0.045, 9, dt);
       w.twist = damp(w.twist, sway * 0.1, 14, dt);
       this.hipQ = Q.mul(b.turn, Q.euler(w.twist, -w.lean * 0.45, w.roll * 0.6));
       // a inclinação leva o tronco para a frente; o quadril recua um pouco para o peso continuar sobre os pés
@@ -774,10 +820,11 @@
       const rising = !b.grounded ? smooth(-0.6, 1.6, b.vel[1]) : 0;
       const swing = Math.sin(b.gait.phase * TAU) * w.move * (1 - w.lope) * 17;
       const grip = type === 'plant' ? smooth(0, 0.1, action.t) * (1 - smooth(0.88, 1, action.t))
-        : type === 'climb' ? 1
-          : 0;
+        : type === 'lift' ? smooth(0, 0.3, action.t) * (1 - smooth(0.5, 0.7, action.t))
+          : type === 'climb' ? 1
+            : 0;
       w.grip = damp(w.grip, grip, type === 'plant' ? 20 : 10, dt);
-      if (grip > 0) this.held = type === 'plant' ? action.grips : action.hands;
+      if (grip > 0) this.held = action.grips || action.hands;
       SIDES.forEach((s, i) => {
         const n = NAME[i];
         const pose = [0, 1, 2].map(k => {
@@ -788,6 +835,17 @@
           if (i === 1 && (type === 'wave' || type === 'use')) {
             const q = smooth(0, 0.16, action.t) * (1 - smooth(0.84, 1, action.t));
             a = lerp(a, ARMS[type][k] + (type === 'wave' && k === 2 ? 26 * Math.sin(action.t * 26) : 0), q);
+          }
+          if (type === 'shove') { // empurrão: as duas mãos para a frente, de uma vez
+            a = lerp(a, ARMS.shove[k], smooth(0, 0.14, action.t) * (1 - smooth(0.45, 1, action.t)));
+          }
+          if (type === 'cheer') {
+            const q = smooth(0, 0.14, action.t) * (1 - smooth(0.86, 1, action.t));
+            a = lerp(a, ARMS.cheer[k] + (k === 1 ? 9 * Math.sin(action.t * 30) : 0), q);
+          }
+          if (type === 'balance') { // tropeçou: os braços abrem e giram para segurar o corpo
+            const q = smooth(0, 0.12, action.t) * (1 - smooth(0.65, 1, action.t));
+            a = lerp(a, ARMS.balance[k] + (k === 0 ? 44 * Math.sin(action.t * 19 + i * 2.4) : 0), q);
           }
           return a * DEG;
         });
@@ -811,6 +869,12 @@
       });
     }
 
+    /** Encaixe da bandeira nas costas, no mundo. */
+    mount() {
+      const q = Q.mul(this.rig.turn('chest'), MOUNT.turn);
+      return LUA.Flag.mount(V.sub(this.rig.point('chest', MOUNT.at), Q.rotate(q, [0, this.slip, 0])), q);
+    }
+
     /** Centro da palma da mão i no mundo. */
     palm(i) { return this.rig.point('hand' + NAME[i], [ARM.x * SIDES[i], ARM.wrist - ARM.palm, 0]); }
   }
@@ -824,16 +888,21 @@
       walk: T.walk_speed,
       run: T.lope_speed,
       hop: T.lope_hop,
+      brake: T.brake_hop,
       stance: T.stance_time,
+      traction: T.traction,
       grip: T.grip,
       airGrip: T.air_grip,
       jumpMin: T.jump_min,
       jumpMax: T.jump_max,
       charge: T.jump_charge,
       turn: 9,
+      spin: 5.5,
+      twist: 30,
       radius: 0.36,
       height: 1.85,
       stride: 1.25,
+      firstStep: 0.42, // o primeiro pé já está quase subindo, senão a perna de trás estica demais
     };
   };
 

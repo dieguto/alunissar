@@ -6,17 +6,14 @@ const test = require('node:test'), assert = require('node:assert');
 const load = require('./load.js');
 const LUA = load(
   'js/world/terrain.js', 'js/actors/flag-designs.js', 'js/actors/walker.js', 'js/actors/foot.js',
-  'js/actors/lander-model.js', 'js/actors/astronaut-model.js', 'js/actors/robot-model.js', 'js/actors/flag.js'
+  'js/actors/lander-model.js', 'js/actors/astronaut-model.js', 'js/actors/flip.js', 'js/actors/tumble.js',
+  'js/actors/astronaut-stunts.js', 'js/actors/robot-model.js', 'js/actors/flag.js'
 );
 const V = LUA.v3;
 const DT = 1 / 60;
 const G = 1.62;
 const terrain = load.terrain(LUA);
 const ground = (x, z) => terrain.height(x, z);
-const angle = (a, b) => {
-  const c = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] - 1) / 2;
-  return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
-};
 const turn = (w0, w1) => {
   let trace = 0;
   for (let c = 0; c < 3; c++) {

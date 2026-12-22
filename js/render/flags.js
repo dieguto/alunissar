@@ -6,6 +6,8 @@
 (function () {
   const LUA = window.LUA = window.LUA || {};
   const G = LUA.gl, V = LUA.v3, FAR = 900;
+  const SIZE = 2.8;  // m em volta do pé: cabe a bandeira em qualquer posição
+  const STALE = 1.5; // m que ela anda até a luz do chão em volta ser medida de novo
 
   const VS = `
 #include <frame>
@@ -30,7 +32,7 @@ void main() {
 #include <output>
 in vec3 vRel, vNormal, vUvMat, vLocal;
 uniform sampler2D uFlag;
-uniform vec4 uBase; // luz do chão, altura do pé, nada, semente dos amassados
+uniform vec4 uBase; // luz do chão, altura do pé, parte dos pontos que não aparece, semente dos amassados
 /** Altura dos vincos da embalagem: quatro dobras de pé, duas deitadas, e amassado miúdo. */
 float creases(vec2 uv) {
   vec2 f = abs(fract(uv * vec2(4., 3.) + .5) - .5) / vec2(4., 3.);
@@ -40,6 +42,7 @@ float creases(vec2 uv) {
       + valueNoise(vec3(uv * vec2(70., 48.), uBase.w + 9.)) * .0018;
 }
 void main() {
+  if (dither() < uBase.z) discard;
   vec3 v = normalize(-vRel), n = normalize(vNormal), l = uSun.xyz;
   vec2 xz = vRel.xz + uEye.xz;
   float up = max(vRel.y + uEye.y - uBase.y, 0.);
@@ -117,7 +120,7 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(uAt + aPos, 1.)).x
           vao: gl.createVertexArray(),
           vbo: gl.createBuffer(),
           version: -1,
-          light: this.renderer.objects.groundLight(flag.pos[0], flag.pos[2], power),
+          at: null,
         };
         gl.bindVertexArray(it.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, it.vbo);
@@ -129,6 +132,10 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(uAt + aPos, 1.)).x
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
         gl.bindVertexArray(null);
         this.items.set(flag, it);
+      }
+      if (!it.at || V.dist(it.at, flag.pos) > STALE) {
+        it.at = flag.pos.slice();
+        it.light = this.renderer.objects.groundLight(flag.pos[0], flag.pos[2], power);
       }
       if (it.version !== flag.version) {
         it.version = flag.version;
@@ -154,11 +161,13 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(uAt + aPos, 1.)).x
       }
     }
 
-    each(p, draw) {
+    /** @param {object} p programa @param {(v: object) => boolean} shows quais entram @param {Function} [draw] */
+    each(p, shows, draw) {
       const gl = this.gl;
       gl.disable(gl.CULL_FACE);
       p.use();
       for (const v of this.visible) {
+        if (!shows(v)) continue;
         gl.uniform3fv(p.u.uAt, v.at);
         if (draw) draw(v);
         gl.bindVertexArray(v.it.vao);
@@ -171,15 +180,15 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(uAt + aPos, 1.)).x
       if (!this.visible.length) return;
       this.depth.use();
       this.gl.uniform1i(this.depth.u.uCascade, cascade);
-      this.each(this.depth);
+      this.each(this.depth, v => this.renderer.inShadow(scene, cascade, v.flag.pos, SIZE));
     }
 
-    opaque() {
+    opaque(scene) {
       if (!this.visible.length) return;
       const { gl, program: p } = this;
-      this.each(p, ({ flag, it }) => {
+      this.each(p, v => this.renderer.inView(scene, v.flag.pos, SIZE), ({ flag, it }) => {
         G.bind(gl, p.unit.uFlag, this.texture(flag.design));
-        gl.uniform4f(p.u.uBase, it.light, flag.pos[1], 0, flag.seed % 64);
+        gl.uniform4f(p.u.uBase, it.light, flag.ground, flag.veil || 0, flag.seed % 64);
       });
     }
   }

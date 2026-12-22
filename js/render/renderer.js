@@ -36,7 +36,7 @@
       const s = this.sky.sun, x = V.norm(V.cross([0, 1, 0], s));
       this.sunBasis = [x, V.cross(s, x), s];
       this.ground = new LUA.Ground(gl, terrain);
-      this.objects = new LUA.Objects(gl, terrain);
+      this.objects = new LUA.Objects(gl, terrain, this);
       this.post = new LUA.Post(gl);
       this.layers = [this.ground, this.objects, new LUA.Sky(gl, this)];
       gl.enable(gl.CULL_FACE);
@@ -67,6 +67,23 @@
       const b = row(Y, 0.5 / h, snap(V.dot(focus, Y), h));
       const c = row(S, -0.5 / SHADOW_DEPTH, V.dot(focus, S));
       return [a[0], b[0], c[0], 0, a[1], b[1], c[1], 0, a[2], b[2], c[2], 0, a[3], b[3], c[3], 1];
+    }
+
+    // ---- o que não precisa ser desenhado -------------------------------------------------------------------
+    /** Uma esfera aparece na câmera? @param {number[]} p centro no mundo @param {number} r raio (m) */
+    inView({ camera: c }, p, r) {
+      const d = V.sub(p, c.eye), ty = Math.tan(c.fov / 2), tx = ty * this.canvas.width / this.canvas.height;
+      d[1] -= (d[0] * d[0] + d[2] * d[2]) / (2 * LUA.tune.moon_radius); // a mesma curva de `bend`
+      const z = V.dot(d, c.fwd);
+      return z > -r
+        && Math.abs(V.dot(d, c.right)) - z * tx < r * Math.hypot(1, tx)
+        && Math.abs(V.dot(d, c.up)) - z * ty < r * Math.hypot(1, ty);
+    }
+
+    /** A sombra de uma esfera passa pelo mapa `cascade`? */
+    inShadow({ focus }, cascade, p, r) {
+      const { w, h } = CASCADES[cascade], [X, Y] = this.sunBasis, d = V.sub(p, focus);
+      return Math.abs(V.dot(d, X)) < w + r && Math.abs(V.dot(d, Y)) < h + r;
     }
 
     writeFrame(scene) {

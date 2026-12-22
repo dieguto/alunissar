@@ -196,12 +196,13 @@ void main() {
      * @param {number[]} at ponto do chão
      * @param {number} height distância do bocal ao chão
      * @param {number} thrust potência de 0 a 1
+     * @param {number} [detail] de longe bastam menos grãos, cada um maior: fração dos de perto
      */
-    blast(dt, at, height, thrust) {
+    blast(dt, at, height, thrust, detail = 1) {
       const reach = sat(0.35 + thrust) * sat(1.12 - height / 36) ** 1.4;
       if (reach <= 0.01) return;
-      this.owed += reach * 2600 * dt;
-      const r = this.rng, ring = 0.8 + height * 0.22;
+      this.owed += reach * 2600 * detail * dt;
+      const r = this.rng, ring = 0.8 + height * 0.22, big = 1 / Math.sqrt(detail);
       for (; this.owed >= 1; this.owed--) {
         const a = r.next() * TAU;
         const c = Math.cos(a);
@@ -213,7 +214,7 @@ void main() {
         this.launch(
           [x, this.terrain.height(x, z) + 0.05, z],
           [c * speed, speed * climb, n * speed],
-          r.range(0.14, 0.6),
+          r.range(0.14, 0.6) * big,
           0.5 * (0.3 + 0.7 * reach) * r.range(0.4, 1),
           KIND.streak,
           r.range(0.35, 1)

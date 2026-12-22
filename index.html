@@ -15,7 +15,8 @@
 <div id="hud" hidden>
   <canvas id="compass" aria-hidden="true"></canvas>
   <div id="markers" aria-hidden="true"></div>
-  <ol id="checklist" aria-label="Locais para bandeirar"></ol>
+  <ol id="checklist" aria-label="Locais para bandeirar" hidden></ol>
+  <ol id="score" aria-label="Bandeiras de pé em cada base" hidden></ol>
   <section id="panel" aria-label="Instrumentos da nave" hidden>
     <dl>
       <div class="big"><dt>Altitude</dt><dd><b id="altitude">0</b> m</dd></div>
@@ -47,7 +48,8 @@
   </section>
   <section data-for="title">
     <h1>Alunissar</h1>
-    <p class="lead">Pouse a Jaci, desça a escada e deixe cinco bandeiras na Lua.</p>
+    <div class="contest"><div id="nations" role="radiogroup" aria-label="Quantas nações"></div><span id="count"></span></div>
+    <p class="lead" id="lead"></p>
     <nav>
       <button id="resume-save" hidden></button>
       <button id="start">Descer até a Lua</button>
@@ -62,7 +64,7 @@
       <button id="resume">Voltar ao jogo</button>
       <button data-open="controls">Teclas</button>
       <button data-open="options">Opções</button>
-      <button id="restart">Recomeçar a missão</button>
+      <button id="restart">Recomeçar</button>
       <button id="quit">Tela inicial</button>
     </nav>
   </section>
@@ -83,7 +85,9 @@
         <tr><th>W A S D</th><td>andar</td></tr>
         <tr><th>Shift</th><td>correr aos saltos</td></tr>
         <tr><th>Espaço</th><td>pular; segure para ir mais alto</td></tr>
-        <tr><th>F</th><td>fincar bandeira</td></tr>
+        <tr><th>Espaço no ar</th><td>mortal; W ou S diz o lado, e segurar gira mais rápido</td></tr>
+        <tr><th>Espaço no chão</th><td>levantar de um tombo</td></tr>
+        <tr><th>F</th><td>fincar, arrancar ou pegar bandeira</td></tr>
         <tr><th>B</th><td>trocar o desenho da bandeira</td></tr>
         <tr><th>R</th><td>controlar o Caramelo ou voltar</td></tr>
         <tr><th>E</th><td>entrar e sair da nave</td></tr>
@@ -119,7 +123,7 @@
     <nav><button data-back>Voltar</button></nav>
   </section>
   <section data-for="broken">
-    <h2>Não deu para abrir a janela</h2>
+    <h2 id="broken-title"></h2>
     <p id="broken-text"></p>
   </section>
 </main>
@@ -148,10 +152,14 @@
 <script src="js/render/dust.js"></script>
 <script src="js/render/plume.js"></script>
 <script src="js/actors/flag-designs.js"></script>
+<script src="js/actors/nations.js"></script>
 <script src="js/actors/foot.js"></script>
 <script src="js/actors/walker.js"></script>
 <script src="js/actors/lander-model.js"></script>
 <script src="js/actors/astronaut-model.js"></script>
+<script src="js/actors/flip.js"></script>
+<script src="js/actors/tumble.js"></script>
+<script src="js/actors/astronaut-stunts.js"></script>
 <script src="js/actors/robot-model.js"></script>
 <script src="js/actors/probe-model.js"></script>
 <script src="js/actors/flag.js"></script>
@@ -168,7 +176,19 @@
 <script src="js/game/hud.js"></script>
 <script src="js/game/menu.js"></script>
 <script src="js/game/world.js"></script>
-<script src="js/game/modes.js"></script>
+<script src="js/game/match.js"></script>
+<script src="js/game/chore.js"></script>
+<script src="js/game/steer.js"></script>
+<script src="js/game/party.js"></script>
+<script src="js/game/rival.js"></script>
+<script src="js/game/arena.js"></script>
+<script src="js/game/solo.js"></script>
+<script src="js/game/contest.js"></script>
+<script src="js/game/mode.js"></script>
+<script src="js/game/title.js"></script>
+<script src="js/game/flight.js"></script>
+<script src="js/game/walk.js"></script>
+<script src="js/game/finale.js"></script>
 <script src="js/game/game.js"></script>
 <script src="js/main.js"></script>
 </body>

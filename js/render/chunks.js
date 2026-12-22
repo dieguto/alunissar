@@ -178,6 +178,8 @@ vec3 environment(vec3 r, float rough, vec3 groundLight) {
   // certo.
   C.output = `
 layout(location = 0) out vec4 outColor;
+/** Um número de 0 a 1 para cada ponto da tela, sem formar desenho: com ele dá para sumir com parte dos pontos. */
+float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); }
 vec3 encode(vec3 c) {
   c = max(c, 0.);
   c /= 1. + max(c.r, max(c.g, c.b));

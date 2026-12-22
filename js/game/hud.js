@@ -21,6 +21,19 @@
     if (parent) parent.append(el);
     return el;
   };
+  const icons = new Map();
+  /** Miniatura de um desenho de bandeira, para pôr num <img>. @param {number} index em LUA.flagDesigns @returns {string} */
+  LUA.flagIcon = index => {
+    const design = LUA.flagDesigns[index];
+    if (!icons.has(design)) {
+      const c = document.createElement('canvas');
+      Object.assign(c, { width: 96, height: 64 });
+      design.draw(c.getContext('2d'), c.width, c.height);
+      icons.set(design, c.toDataURL());
+    }
+    return icons.get(design);
+  };
+  const flag = (index, parent) => Object.assign(make('img', undefined, parent), { src: LUA.flagIcon(index), alt: '' });
   /** Cada par tecla, ação vira um elemento com a tecla desenhada na frente. */
   const keys = (tag, list) => list.map(([key, text]) => {
     const el = make(tag);
@@ -33,7 +46,7 @@
     constructor() {
       this.el = Object.fromEntries(
         [
-          'hud', 'visor', 'fade', 'compass', 'markers', 'checklist', 'panel', 'altitude', 'vertical', 'lateral',
+          'hud', 'visor', 'fade', 'compass', 'markers', 'checklist', 'score', 'panel', 'altitude', 'vertical', 'lateral',
           'drift', 'fuel', 'fuel-time', 'power', 'power-now', 'contact', 'mode', 'flag-choice', 'prompts', 'hints',
           'toast', 'radio', 'card', 'photo-keys',
         ].map(id => [id, $(id)])
@@ -92,6 +105,15 @@
 
     hideHints() { this.timers.hints = Math.min(this.timers.hints, 0.01); }
 
+    /** Tira da tela o que é passageiro: cartão, teclas do momento, aviso, dicas e desenho escolhido. */
+    clear() {
+      this.card(null);
+      this.prompts([]);
+      this.el['flag-choice'].hidden = true;
+      for (const k of ['toast', 'hints']) this.el[k].classList.remove('on');
+      for (const k of Object.keys(this.timers)) this.timers[k] = 0;
+    }
+
     prompts(list) {
       const key = JSON.stringify(list);
       if (key === this.keyOf) return;
@@ -124,13 +146,42 @@
       this.timers['flag-choice'] = 4;
     }
 
+    /** No canto de cima: a lista de locais ou o placar, nunca os dois. @returns {boolean} mudou desde a última vez? */
+    corner(name, state) {
+      const key = name + JSON.stringify(state);
+      if (key === this.cornerKey) return false;
+      this.cornerKey = key;
+      for (const id of ['checklist', 'score']) this.el[id].hidden = id !== name;
+      return true;
+    }
+
     checklist(sites) {
-      const key = sites.map(s => +s.done).join('');
-      if (key === this.listKey) return;
-      this.listKey = key;
+      if (!this.corner('checklist', sites.map(s => +s.done))) return;
       this.el.checklist.replaceChildren(...sites.map(s => {
         const li = make('li', LUA.text.sites[s.id].name);
         li.className = s.done ? 'done' : '';
+        return li;
+      }));
+    }
+
+    /**
+     * Placar do pique-bandeira. Cada linha mostra as bandeiras de pé na base, um traço para cada uma que falta e, no
+     * fim, a que a pessoa leva nas costas.
+     * @param {Array<{name: string, color: string, me: boolean, flags: number[], load: number|null}>} teams flags e load:
+     * índices em LUA.flagDesigns
+     * @param {number} goal
+     */
+    score(teams, goal) {
+      if (!this.corner('score', [goal, teams])) return;
+      this.el.score.replaceChildren(...teams.map(({ name, color, me, flags, load }) => {
+        const li = make('li');
+        li.classList.toggle('me', me);
+        li.style.setProperty('--nation', color);
+        make('span', name, li);
+        const slots = make('b', undefined, li);
+        for (const f of flags) flag(f, slots);
+        for (let i = flags.length; i < goal; i++) make('i', undefined, slots);
+        if (load !== null) flag(load, make('em', undefined, li));
         return li;
       }));
     }
@@ -165,6 +216,12 @@
       el.hidden = false;
       this.timers.card = c.actions ? 0 : c.seconds || 9;
       if (c.actions) el.querySelector('button').focus();
+    }
+
+    /** Até onde a tela está livre à esquerda do cartão: 0 é o meio dela e 1 a beirada direita. */
+    get free() {
+      const el = this.el.card;
+      return el.hidden ? 1 : el.getBoundingClientRect().left / innerWidth * 2 - 1;
     }
 
     // ---- instrumentos ------------------------------------------------------------------------------------
@@ -239,14 +296,15 @@
     /**
      * Bússola.
      * @param {number} yaw para onde a câmera olha
-     * @param {Array<{angle: number, distance: number, name: string, quiet?: boolean,
-     * kind: 'site'|'done'|'ship'|'robot'}>} items angle: rumo no mundo · quiet: o nome já aparece na paisagem
+     * @param {Array<{angle: number, distance: number, name: string, kind: string, color?: string, quiet?: boolean,
+     * edge?: boolean}>} items angle: rumo no mundo · kind: chave de GLYPHS · quiet: o nome já aparece na paisagem ·
+     * edge: false some quando sai da faixa, em vez de esperar na ponta
      */
     compass(yaw, items) {
       this.paint(this.el.compass, (g, w, h) => {
         const x = a => w / 2 - a / SPAN * w / 2;
-        const font = getComputedStyle(this.el.compass).fontFamily;
         const px = h / 3.6;
+        g.font = `300 ${px}px ${getComputedStyle(this.el.compass).fontFamily}`;
         g.textAlign = 'center';
         g.shadowColor = 'rgba(0,0,0,.85)';
         g.shadowBlur = 5;
@@ -257,65 +315,127 @@
           g.globalAlpha = 1 - (Math.abs(a) / SPAN) ** 3;
           g.fillStyle = DIM;
           if (letter) {
-            g.font = `${px}px ${font}`;
             g.fillText(letter, x(a), px * 0.95);
           } else {
             g.fillRect(x(a) - 0.5, px * 0.45, 1, px * 0.4);
           }
         }
+        const waiting = { 1: 0, [-1]: 0 }; // quantos já esperam em cada ponta: um ao lado do outro
         let named = null;
         for (const it of items) {
-          const a = M.angle(yaw, it.angle);
+          const a = M.angle(yaw, it.angle), side = Math.sign(a);
           const off = Math.abs(a) > SPAN * 0.97;
-          const at = x(clamp(a, -SPAN * 0.97, SPAN * 0.97));
-          const y = px * 1.55;
-          const s = px * 0.33;
+          if (off && it.edge === false) continue;
+          const at = off ? x(side * SPAN * 0.97) + side * px * 1.4 * waiting[side]++ : x(a);
           g.globalAlpha = off ? 0.45 : 1;
-          g.fillStyle = it.kind === 'site' ? AMBER : INK;
-          g.strokeStyle = AMBER;
+          g.fillStyle = it.color || (it.kind === 'site' ? AMBER : INK);
+          g.strokeStyle = it.color || AMBER;
           g.lineWidth = 1.5;
           g.beginPath();
-          if (it.kind === 'ship') {
-            g.moveTo(at, y - s);
-            g.lineTo(at + s, y + s);
-            g.lineTo(at - s, y + s);
-            g.closePath();
-            g.fill();
-          } else if (it.kind === 'robot') {
-            g.arc(at, y, s * 0.8, 0, M.TAU);
-            g.fill();
-          } else {
-            g.moveTo(at, y - s * 1.2);
-            g.lineTo(at + s * 1.2, y);
-            g.lineTo(at, y + s * 1.2);
-            g.lineTo(at - s * 1.2, y);
-            g.closePath();
-            if (it.kind === 'done') g.stroke(); else g.fill();
-          }
+          GLYPHS[it.kind](g, at, px * 1.55, px * 0.33);
           if (!off && (!named || Math.abs(a) < Math.abs(named.a))) named = { a, at, it };
         }
         if (named && !named.it.quiet && Math.abs(named.a) < 0.2) {
           g.globalAlpha = 1;
           g.fillStyle = INK;
-          g.font = `${px}px ${font}`;
           g.fillText(`${named.it.name}  ${num(named.it.distance)} m`, clamp(named.at, w * 0.2, w * 0.8), px * 2.95);
         }
       });
     }
 
-    /** Etiquetas presas a pontos do mundo. @param {Array<{at: number[], text: string}>} list at: 0 a 1 na tela */
+    /**
+     * Etiquetas presas a pontos do mundo. Quando duas disputam o mesmo pedaço da tela fica a de menor `rank`.
+     * @param {Array<{at: number[], text: string, distance: number, rank?: number, icons?: number[], color?: string}>} list
+     *   at: 0 a 1 na tela · icons: bandeirinhas antes do nome
+     * @returns {object[]} as que apareceram
+     */
     markers(list) {
-      while (this.markerPool.length < list.length) this.markerPool.push(make('span', '', this.el.markers));
-      this.markerPool.forEach((el, i) => {
-        const m = list[i];
-        el.hidden = !m;
-        if (!m) return;
-        put(el, m.text);
-        const [x, y] = [m.at[0] * innerWidth, m.at[1] * innerHeight].map(v => v.toFixed(1));
-        el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -160%)`;
+      while (this.markerPool.length < list.length) this.markerPool.push(new Marker(this.el.markers));
+      const shown = [], taken = [];
+      [...list].sort((a, b) => (a.rank || 0) - (b.rank || 0) || a.distance - b.distance).forEach((m, i) => {
+        const tag = this.markerPool[i], box = tag.show(m);
+        const clash = taken.some(b => Math.abs(b.x - box.x) < (b.w + box.w) / 2 && Math.abs(b.y - box.y) < (b.h + box.h) / 2);
+        tag.el.hidden = clash;
+        if (clash) return;
+        taken.push(box);
+        shown.push(m);
       });
+      for (const tag of this.markerPool.slice(list.length)) tag.el.hidden = true;
+      return shown;
     }
   }
+
+  /** Uma etiqueta: bandeirinhas, nome e distância. */
+  class Marker {
+    constructor(parent) {
+      this.el = make('span', undefined, parent);
+      this.name = make('b');
+      this.far = make('small');
+      this.key = '';
+    }
+
+    /** @returns {{x: number, y: number, w: number, h: number}} centro e tamanho na tela (px) */
+    show({ at, text, distance, icons: list = [], color = '' }) {
+      const { el, name, far } = this, meters = `${num(distance)} m`, key = [text, color, meters.length, ...list].join();
+      put(far, meters);
+      el.hidden = false;
+      if (key !== this.key) { // só mede de novo quando a largura pode ter mudado
+        this.key = key;
+        put(name, text);
+        el.style.setProperty('--nation', color || null);
+        el.replaceChildren(...list.map(i => flag(i)), name, far);
+        this.size = [el.offsetWidth, el.offsetHeight];
+      }
+      const [w, h] = this.size, x = at[0] * innerWidth, y = at[1] * innerHeight;
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -160%)`;
+      return { x, y: y - h * 1.1, w, h };
+    }
+  }
+
+  // ---- símbolos da bússola: centro em (x, y), meia altura s, na cor já escolhida
+  const outline = (g, ...points) => {
+    points.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py));
+    g.closePath();
+  };
+  const diamond = (g, x, y, s) => outline(g, [x, y - s * 1.2], [x + s * 1.2, y], [x, y + s * 1.2], [x - s * 1.2, y]);
+  const dot = r => (g, x, y, s) => {
+    g.arc(x, y, s * r, 0, M.TAU);
+    g.fill();
+  };
+  const pennant = (g, x, y, s) => {
+    g.fillRect(x - s * 0.75, y - s * 1.3, 1.5, s * 2.6);
+    outline(g, [x - s * 0.75, y - s * 1.3], [x + s * 1.1, y - s * 0.6], [x - s * 0.75, y + s * 0.1]);
+    g.fill();
+  };
+  const GLYPHS = {
+    site: (g, ...p) => {
+      diamond(g, ...p);
+      g.fill();
+    },
+    done: (g, ...p) => {
+      diamond(g, ...p);
+      g.stroke();
+    },
+    ship: (g, x, y, s) => {
+      outline(g, [x, y - s], [x + s, y + s], [x - s, y + s]);
+      g.fill();
+    },
+    robot: dot(0.8),
+    person: dot(0.6),
+    base: pennant,
+    home: (g, x, y, s) => { // a minha: a mesma bandeira dentro do círculo
+      pennant(g, x, y, s);
+      g.beginPath();
+      g.arc(x, y, s * 1.9, 0, M.TAU);
+      g.stroke();
+    },
+    carrier: (g, x, y, s) => { // alguém com uma bandeira nas costas
+      dot(0.6)(g, x, y + s * 0.6, s);
+      g.beginPath();
+      pennant(g, x + s * 0.5, y - s * 0.7, s * 0.8);
+    },
+  };
+  GLYPHS.flag = GLYPHS.site;
 
   LUA.Hud = Hud;
 
@@ -364,7 +484,7 @@
       this.said.add(line.text);
       this.hud.radio(line);
       this.audio.play('radioIn');
-      if (this.audio.ready) this.audio.voice(line.text, line.who === 'jaci' ? 148 : 112);
+      if (this.audio.ready) this.audio.voice(line.text, line.who === 'crew' ? 148 : 112);
       this.left = Math.max(2.8, 1.3 + line.text.length * 0.062);
     }
   }

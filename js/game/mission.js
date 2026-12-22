@@ -5,11 +5,15 @@
 (function () {
   const LUA = window.LUA = window.LUA || {};
 
+  const RENAMED = { jaci: 'iara' }; // locais que mudaram de nome depois que alguém já tinha partida gravada
+
   class Mission {
     /** @param {Array<{id: string, x: number, z: number, r: number, robot?: boolean}>} sites */
     constructor(sites) {
       this.sites = sites.map(s => ({ ...s, done: false, visited: false }));
-      this.stats = { time: 0, walked: 0, robot: 0, flags: 0, jumps: 0, landings: 0, softest: null, crashes: 0 };
+      this.stats = {
+        time: 0, walked: 0, robot: 0, flags: 0, jumps: 0, flips: 0, falls: 0, landings: 0, softest: null, crashes: 0,
+      };
       this.finished = false;
     }
 
@@ -67,7 +71,8 @@
 
     load(data) {
       Object.assign(this.stats, data.stats);
-      for (const s of this.sites) s.done = s.visited = data.done.includes(s.id);
+      const done = data.done.map(id => RENAMED[id] || id);
+      for (const s of this.sites) s.done = s.visited = done.includes(s.id);
       this.finished = !!data.finished;
       return this;
     }

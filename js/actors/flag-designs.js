@@ -27,10 +27,11 @@
     ctx.fill();
   };
 
-  function star(ctx, x, y, r) {
+  /** Estrela de cinco pontas. @param {number} [up] para onde aponta uma das pontas (rad) */
+  function star(ctx, x, y, r, up = -Math.PI / 2) {
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
-      const a = -Math.PI / 2 + i * TAU / 10, k = i % 2 ? r * 0.382 : r;
+      const a = up + i * TAU / 10, k = i % 2 ? r * 0.382 : r;
       ctx.lineTo(x + k * Math.cos(a), y + k * Math.sin(a));
     }
     ctx.closePath();
@@ -164,6 +165,40 @@
     }
   }
 
+  function china(ctx, w, h) {
+    const u = h / 20, big = [5 * u, 5 * u]; // o desenho oficial cabe numa grade de 30 x 20
+    fill(ctx, '#ee1c25', 0, 0, w, h);
+    ctx.fillStyle = '#ffff00';
+    star(ctx, ...big, 3 * u);
+    for (const [x, y] of [[10, 2], [12, 4], [12, 7], [10, 9]]) { // cada uma aponta para a maior
+      star(ctx, x * u, y * u, u, Math.atan2(big[1] - y * u, big[0] - x * u));
+    }
+  }
+
+  function russia(ctx, w, h) {
+    ['#ffffff', '#0039a6', '#d52b1e'].forEach((color, i) => fill(ctx, color, 0, h * i / 3, w, h / 3 + 1));
+  }
+
+  function india(ctx, w, h) {
+    ['#ff9933', '#ffffff', '#138808'].forEach((color, i) => fill(ctx, color, 0, h * i / 3, w, h / 3 + 1));
+    const x = w / 2, y = h / 2, r = h * 0.154, navy = '#000080';
+    ctx.strokeStyle = navy;
+    ctx.lineWidth = r * 0.12;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.94, 0, TAU);
+    ctx.stroke();
+    disc(ctx, navy, x, y, r * 0.18);
+    ctx.lineWidth = r * 0.055;
+    for (let i = 0; i < 24; i++) {
+      const a = i * TAU / 24, b = a + TAU / 48;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + r * 0.9 * Math.cos(a), y + r * 0.9 * Math.sin(a));
+      ctx.stroke();
+      disc(ctx, navy, x + r * 0.84 * Math.cos(b), y + r * 0.84 * Math.sin(b), r * 0.05);
+    }
+  }
+
   function portugal(ctx, w, h) {
     fill(ctx, '#da291c', 0, 0, w, h);
     fill(ctx, '#046a38', 0, 0, w * 0.4, h);
@@ -213,6 +248,9 @@
     { id: 'eua', name: 'Estados Unidos', ratio: 1.9, draw: usa },
     { id: 'portugal', name: 'Portugal', ratio: 3 / 2, draw: portugal },
     { id: 'branca', name: 'Branca', ratio: 3 / 2, draw: blank },
+    { id: 'china', name: 'China', ratio: 3 / 2, draw: china },
+    { id: 'russia', name: 'Rússia', ratio: 3 / 2, draw: russia },
+    { id: 'india', name: 'Índia', ratio: 3 / 2, draw: india },
   ];
 
   /**
@@ -235,5 +273,6 @@
     return at;
   };
 
-  LUA.atlas.add('brasil', 128, 90, brazil);
+  // bandeirinhas coladas: todas do mesmo tamanho, para uma poder ficar no lugar da outra
+  for (const { id } of CONFIG.nations) LUA.atlas.add(id, 128, 90, LUA.flagDesigns.find(d => d.id === id).draw);
 })();

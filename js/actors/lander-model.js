@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// A nave Jaci: módulo de pouso original, com o jeito dos que foram à Lua. Origem no centro de massa,
+// A nave de todas as nações, a 14-Bis e as outras: módulo de pouso original, com o jeito dos que foram à Lua. Origem no centro de massa,
 // frente em -Z. O estágio de baixo é um octógono de manta dourada com motor, quatro pernas e a garagem do
 // robô; o de cima é a cabine facetada, sem nada de aerodinâmico, porque nunca encontra ar.
 //
@@ -36,8 +36,8 @@
 
   // ---- materiais -------------------------------------------------------------------------------------
   const PAINT = {
-    gold: { color: '#d58d2d', metal: 0.95, rough: 0.3, foil: 0.7 },
-    amber: { color: '#a75c1b', metal: 0.9, rough: 0.34, foil: 0.75 },
+    gold: { color: '#d58d2d', metal: 0.95, rough: 0.3, foil: 0.7, team: 1 },
+    amber: { color: '#a75c1b', metal: 0.9, rough: 0.34, foil: 0.75, team: 2 },
     copper: { color: '#8c4a20', metal: 0.9, rough: 0.4, foil: 0.6 },
     silver: { color: '#d2cdc2', metal: 0.92, rough: 0.27, foil: 0.34 },
     black: { color: '#17171a', metal: 0.15, rough: 0.5, foil: 0.28 },
@@ -61,13 +61,13 @@
   };
 
   // ---- decalques -------------------------------------------------------------------------------------
-  LUA.atlas.add('jaci', 192, 60, (c, w, h) => {
+  for (const nation of CONFIG.nations) LUA.atlas.add('nave-' + nation.id, 192, 60, (c, w, h) => {
     c.fillStyle = '#1b1c20';
-    c.font = `bold ${h * 0.86}px "Arial Narrow", Arial, sans-serif`;
+    c.font = `bold ${h * 0.8}px "Arial Narrow", Arial, sans-serif`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.letterSpacing = '6px';
-    c.fillText('JACI', w / 2 + 3, h * 0.55);
+    c.letterSpacing = '3px';
+    c.fillText(nation.ship, w / 2 + 1.5, h * 0.55, w - 12);
   });
   LUA.atlas.add('painel', 128, 128, (c, w, h) => { // linhas de chapa e rebites sobre fundo transparente
     c.strokeStyle = 'rgba(20,20,24,.75)';
@@ -240,7 +240,7 @@
         .pop()
         .push()
         .move(0, -0.2, 0.027)
-        .decal('jaci')
+        .decal('nave-brasil')
         .plate(0.96, 0.3)
         .pop()
         .decal()
@@ -666,7 +666,7 @@
         .pop()
         .push()
         .move(0.26, 0, 0.027)
-        .decal('jaci')
+        .decal('nave-brasil')
         .plate(0.8, 0.25)
         .pop()
         .decal()

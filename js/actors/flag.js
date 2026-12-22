@@ -4,7 +4,11 @@
 // próprio tecido. Como as da Apollo, tem uma vareta em cima para ficar aberta e um pano um pouco mais largo
 // que a vareta, que por isso cai em ondas.
 //
-// Origem no chão, eixos do mundo; a vareta aponta para +X girado por `yaw`.
+// Ela também pode ser arrancada, levada nas costas de alguém, largada no chão e fincada de novo. O pano não sabe
+// de nada disso: o mastro muda de lugar, os pontos presos vão junto e os soltos ficam para trás, como devem.
+//
+// Os pontos do pano são relativos ao pé do mastro (`pos`), com os eixos do mundo; a vareta aponta para +X girado
+// por `yaw`.
 'use strict';
 
 (function () {
@@ -12,18 +16,23 @@
   const M = LUA.math;
   const V = LUA.v3;
   const Q = LUA.quat;
-  const { TAU, DEG, clamp, sat, lerp, smooth } = M;
+  const { TAU, DEG, sat, lerp, smooth } = M;
 
   // muitos passos curtos com poucas correções: pelo mesmo custo, o pano estica dez vezes menos
-  const NX = 25, NY = 16, STEP = 1 / 480, ITERATIONS = 3;
-  const POLE = { top: 2.08, radius: 0.0125, buried: 0.35 };
+  const NX = 25, NY = 16, STEP = 1 / 480, ITERATIONS = 2;
+  // buried: parte que fica enterrada · carried: de onde o mastro começa quando vai nas costas, sem o encaixe do chão
+  const POLE = { top: 2.08, radius: 0.0125, buried: 0.35, carried: 0.33 };
   const ROD_RADIUS = 0.008;
   const CLOTH = { height: 0.92, slack: 1.055, hang: 0.02 };
   // empurrões e abertura da vareta, em frações de PLANT_TIME
   const PLANT_TIME = 2.2, PUSH = [0.1, 0.46], SWING = [0.56, 0.9];
-  const FADE = 0.28; // 1/s: atrito interno do tecido
+  const AGAIN = 0.6;   // fração do gesto que basta para quem já está com a vareta aberta
+  const HAND_OVER = { take: 0.45, plant: 0.3, drop: 0.35 }; // s para passar de um apoio a outro
+  const FADE = 0.28;   // 1/s: atrito interno do tecido
+  const FLAT = 1.49;   // rad que o mastro tomba até a vareta encostar no chão
   // um ponto preso a cada tantos, na vareta e no mastro
   const PIN_X = 4, PIN_Y = 5;
+  const GIVE = 1.01;   // folga das rédeas do pano
 
   /** Tecido: pontos ligados por distâncias. Só matemática, sem saber o que é uma bandeira. */
   class Cloth {
@@ -97,6 +106,43 @@
     }
 
     /**
+     * Duas rédeas de cada ponto solto: até o ponto preso mais perto na borda de cima e até o da borda do mastro, no
+     * comprimento que o tecido tem entre eles. Quem corre com a bandeira puxa o pano com força, e as correções de
+     * vizinho em vizinho demorariam a chegar à ponta: a rédea segura direto ("Long Range Attachments", Kim e outros,
+     * 2012). Chamar depois de prender os pontos.
+     */
+    tether() {
+      const { nx, ny, free } = this, dx = this.width / (nx - 1), dy = this.height / (ny - 1), rows = [];
+      const pins = [...free.keys()].filter(k => !free[k]), edges = [k => k < nx, k => k % nx === 0].map(on => pins.filter(on));
+      for (let k = 0; k < this.n; k++) {
+        if (!free[k]) continue;
+        const far = m => Math.hypot((k % nx - m % nx) * dx, (Math.floor(k / nx) - Math.floor(m / nx)) * dy);
+        for (const edge of edges) {
+          const pin = edge.reduce((a, b) => far(b) < far(a) ? b : a);
+          rows.push([k * 3, pin * 3, far(pin) * GIVE]);
+        }
+      }
+      this.leash = {
+        point: Uint16Array.from(rows, r => r[0]), pin: Uint16Array.from(rows, r => r[1]),
+        long: Float64Array.from(rows, r => r[2]),
+      };
+    }
+
+    /** Traz de volta quem passou do comprimento da rédea. */
+    rein() {
+      const { p, leash: { point, pin, long } } = this;
+      for (let l = 0; l < long.length; l++) {
+        const o = point[l], m = pin[l], x = p[o] - p[m], y = p[o + 1] - p[m + 1], z = p[o + 2] - p[m + 2];
+        const d2 = x * x + y * y + z * z;
+        if (d2 <= long[l] * long[l]) continue;
+        const k = long[l] / Math.sqrt(d2) - 1;
+        p[o] += x * k;
+        p[o + 1] += y * k;
+        p[o + 2] += z * k;
+      }
+    }
+
+    /**
      * Um passo de tempo fixo.
      * @param {number} dt
      * @param {number} gravity
@@ -132,7 +178,10 @@
         p[o + 1] += vy - g + (blow ? wind[1] * w : 0);
         p[o + 2] += vz + (blow ? wind[2] * w : 0);
       }
-      for (let r = 0; r < rounds; r++) this.relax(r & 1);
+      for (let r = 0; r < rounds; r++) {
+        this.rein();
+        this.relax(r & 1);
+      }
       for (let k = 0, o = 0; k < this.n; k++, o += 3) {
         if (p[o + 1] < floor) {
           p[o + 1] = floor;
@@ -217,13 +266,26 @@
     static get GRID() { return { nx: NX, ny: NY }; }
 
     /**
+     * Encaixe nas costas de alguém.
+     * @param {number[]} at onde a ponta de baixo do mastro fica presa @param {number[]} q rotação do mastro
+     */
+    static mount(at, q) { return { pos: V.sub(at, Q.rotate(q, [0, POLE.carried, 0])), q }; }
+
+    /**
      * @param {{pos: number[], yaw: number, design?: number, seed?: number, by?: string, standing?: boolean}} o
      *   standing: já estava fincada antes (partida salva), então nasce aberta e quase parada
      */
     constructor({ pos, yaw, design = 0, seed = 1, by = 'astronaut', standing = false }) {
       const ratio = LUA.flagDesigns[design].ratio, width = CLOTH.height * ratio, rng = new M.Rng(seed);
       Object.assign(this, {
-        pos,
+        pos: pos.slice(),
+        foot: pos.slice(),
+        ground: pos[1],
+        held: null,
+        glide: null,
+        tug: null,
+        open: standing,
+        tail: -POLE.buried,
         yaw,
         design,
         seed,
@@ -240,9 +302,12 @@
       });
       // ninguém finca no prumo
       this.lean = Q.euler(rng.range(-0.03, 0.03), rng.range(-0.035, 0.035), rng.range(-0.035, 0.035));
+      this.base = this.goal();
+      this.q = this.base.q;
       this.cloth = new Cloth(NX, NY, width, CLOTH.height);
       this.arrange(rng);
       this.pinAll();
+      this.cloth.tether();
       // assenta as dobras antes de aparecer
       for (let i = 0; i < 360; i++) this.cloth.step(STEP, 0.6, 12, null, 0.01);
       this.cloth.shade();
@@ -274,13 +339,20 @@
     }
 
     // ---- mastro e vareta ------------------------------------------------------------------------------
-    /** Fração do gesto, de 0 a 1. */
-    get progress() { return sat(this.age / PLANT_TIME); }
+    /** Fração do gesto, de 0 a 1. Arrancar é o mesmo gesto de trás para a frente. */
+    get progress() {
+      return this.tug ? lerp(PUSH[0] + PUSH[1], PUSH[0], this.tug.t) : sat(this.age / PLANT_TIME);
+    }
     get planted() { return this.progress >= PUSH[0] + PUSH[1]; }
-    get done() { return this.age >= PLANT_TIME; }
+    get done() { return !this.tug && this.age >= PLANT_TIME * (this.open ? AGAIN : 1); }
+    /** Saiu do chão e está pronta para ir com quem arrancou. */
+    get loose() { return !!this.tug && this.tug.t >= 1; }
+    /** De pé, sem ninguém mexendo. */
+    get standing() { return this.done && !this.held && !this.fall && !this.tug; }
 
     /** Quanto o mastro ainda está para fora do lugar (m): desce em três empurrões. */
     get rise() {
+      if (this.held) return 0;
       const k = sat((this.progress - PUSH[0]) / PUSH[1]) * 3, n = Math.min(Math.floor(k), 2);
       return POLE.buried * (1 - (n + smooth(0, 0.5, k - n)) / 3);
     }
@@ -290,26 +362,42 @@
 
     /** Abertura da vareta: 0 dobrada para baixo, 1 na horizontal. */
     swing() {
+      if (this.open) return 1;
       const k = sat((this.progress - SWING[0]) / (SWING[1] - SWING[0]));
       return k * k * (3 - 2 * k);
     }
 
     tilt() { return this.fall ? Q.mul(Q.axis(this.fall.axis, this.fall.angle), this.lean) : this.lean; }
+
+    /** Rumo da vareta. Caindo, o mastro torce até ela ficar de lado: apontada para baixo ela entraria no chão. */
+    heading() { return this.yaw + (this.fall ? this.fall.twist * smooth(0.1, FLAT, this.fall.angle) : 0); }
+
+    /** Começa a tombar. @param {number[]} d direção, unitária e na horizontal */
+    topple(d, angle, rate) {
+      const axis = [d[2], 0, -d[0]], side = Math.atan2(-axis[2], axis[0]);
+      const [a, b] = [M.angle(this.yaw, side), M.angle(this.yaw, side + Math.PI)];
+      this.fall = { axis, angle, rate, twist: Math.abs(a) < Math.abs(b) ? a : b };
+    }
+
+    /**
+     * Onde o mastro quer estar: nas costas de quem leva ou no chão.
+     * @returns {{pos: number[], q: number[]}} pé do mastro e a rotação que leva +Y ao mastro e +X à vareta aberta
+     */
+    goal() { return this.held || { pos: this.foot, q: Q.mul(this.tilt(), Q.y(this.heading())) }; }
+
     /** Ponto do mastro a `h` metros do chão. */
-    onPole(h) { return Q.rotate(this.tilt(), [0, h + this.rise, 0]); }
+    onPole(h) { return Q.rotate(this.q, [0, h + this.rise, 0]); }
     poleTop() { return this.onPole(POLE.top); }
 
     /** Ponto da vareta a `s` metros do mastro. */
     onRod(s) {
       const a = lerp(-87 * DEG, 0.6 * DEG, this.swing());
-      return V.add(
-        this.poleTop(), Q.rotate(Q.mul(this.tilt(), Q.y(this.yaw)), [s * Math.cos(a), s * Math.sin(a), 0])
-      );
+      return V.add(this.poleTop(), Q.rotate(this.q, [s * Math.cos(a), s * Math.sin(a), 0]));
     }
 
     /** Onde as mãos seguram, no mundo: [esquerda, direita]. A direita acompanha a vareta quando ela abre. */
     grips() {
-      const k = smooth(SWING[0] - 0.02, SWING[0] + 0.08, this.progress);
+      const k = this.open ? 0 : smooth(SWING[0] - 0.02, SWING[0] + 0.08, this.progress);
       const right = V.lerp(this.onPole(1.3), this.onRod(0.3), k);
       return [V.add(this.pos, this.onPole(1.03)), V.add(this.pos, right)];
     }
@@ -325,11 +413,132 @@
       }
     }
 
-    /** Derruba: o jato do motor faz com ela o que fez com a da Apollo 11. @param {number[]} away direção do tombo */
-    knock(away) {
-      if (this.fall || !this.done) return false;
-      const d = V.norm([away[0], 0, away[2]]);
-      this.fall = { axis: [d[2], 0, -d[0]], angle: 0.02, rate: 0.35 };
+    // ---- ir embora com alguém e voltar ao chão ----------------------------------------------------------
+    /** O apoio mudou: o mastro sai de onde está agora e chega ao novo em `time` segundos. */
+    shift(time) {
+      const lift = this.rise;
+      return () => {
+        this.base = this.goal();
+        this.glide = { pos: V.add(this.pos, Q.rotate(this.q, [0, lift - this.rise, 0])), q: this.q, k: 1, time };
+        this.asleep = false;
+        this.still = 0;
+      };
+    }
+
+    /** Alguém começou a arrancar. @param {number} time s até sair do chão */
+    pull(time) {
+      this.tug = { t: 0, time };
+      this.asleep = false;
+    }
+
+    /** Desistiram no meio: ela assenta de volta no buraco. */
+    leave() { if (this.tug) this.tug.time = -0.3; }
+
+    /**
+     * Vai com alguém; chamar a cada quadro, depois de mover o corpo de quem leva.
+     * @param {{pos: number[], q: number[]}} mount pé e rotação do mastro, no mundo @param {number} ground altura do
+     * chão embaixo @param {boolean} [fresh] mudou de dono neste quadro
+     */
+    ride(mount, ground, fresh = !this.held) {
+      const move = fresh && this.shift(HAND_OVER.take);
+      this.held = mount;
+      this.ground = ground;
+      this.tug = this.fall = null;
+      if (move) move();
+    }
+
+    /** Finca de novo, já de vareta aberta: só os três empurrões. */
+    again(pos, yaw) {
+      const move = this.shift(HAND_OVER.plant);
+      Object.assign(this, { foot: pos.slice(), ground: pos[1], yaw, held: null, fall: null, tug: null, age: 0 });
+      move();
+    }
+
+    /** Cai das costas de quem levava. @param {number[]} pos no chão @param {number[]} dir para onde tomba */
+    drop(pos, dir) {
+      const move = this.shift(HAND_OVER.drop), d = V.norm([dir[0] || 0.01, 0, dir[2] || 0]);
+      const rod = Q.rotate(this.q, [1, 0, 0]);
+      Object.assign(this, {
+        foot: pos.slice(), ground: pos[1], yaw: Math.atan2(-rod[2], rod[0]), held: null, tug: null, age: PLANT_TIME,
+      });
+      this.topple(d, 0.5, 0.8);
+      move();
+    }
+
+    /** Leva o mastro para outro lugar. Os pontos soltos ficam onde estavam no mundo e o pano é puxado pelos presos. */
+    carry(pos, q) {
+      const { p, q: last } = this.cloth, d = V.sub(pos, this.pos);
+      if (d[0] || d[1] || d[2]) for (let o = 0; o < p.length; o++) {
+        const a = d[o % 3];
+        p[o] -= a;
+        last[o] -= a;
+      }
+      this.pos = pos;
+      this.q = q;
+    }
+
+    /**
+     * Um passo do mastro rumo ao apoio.
+     * @param {number} dt @param {number} share fração do que falta neste quadro: quem leva a bandeira anda uma vez por
+     * quadro, e o mastro divide esse passo em muitos para o pano não levar um tranco
+     */
+    follow(dt, share) {
+      const to = this.goal(), g = this.glide, short = this.held || this.fall && this.tail > 0;
+      this.tail = M.toward(this.tail, short ? POLE.carried : -POLE.buried, 2.5 * dt);
+      if (!this.held && !g) {
+        if (this.pos !== to.pos) this.carry(to.pos, to.q); else this.q = to.q;
+        return;
+      }
+      const at = this.base = share < 1
+        ? { pos: V.lerp(this.base.pos, to.pos, share), q: Q.slerp(this.base.q, to.q, share) }
+        : to;
+      if (!g) {
+        this.carry(at.pos, at.q);
+        return;
+      }
+      g.k = Math.max(0, g.k - dt / g.time);
+      const k = smooth(0, 1, g.k);
+      this.carry(V.lerp(at.pos, g.pos, k), Q.slerp(at.q, g.q, k));
+      if (!g.k) this.glide = null;
+    }
+
+    /** O tempo do gesto e do tombo. */
+    clock(dt, gravity) {
+      const f = this.fall;
+      this.age += dt;
+      if (this.tug) {
+        this.tug.t = Math.min(1, this.tug.t + dt / this.tug.time);
+        if (this.tug.t <= 0) this.tug = null;
+      } else if (this.done) this.open = true;
+      // haste tombando em volta do pé: 3g/2L
+      if (f && f.angle < FLAT) {
+        f.rate += 1.5 * gravity / POLE.top * Math.sin(f.angle) * dt;
+        f.angle = Math.min(FLAT, f.angle + f.rate * dt);
+      }
+    }
+
+    /** Longe demais para se ver o pano mexer: ele vai duro, junto com o mastro. */
+    drag(dt, gravity) {
+      this.clock(dt, gravity);
+      const { pos, q } = this.goal(), { cloth } = this, turn = Q.mul(q, Q.conj(this.q));
+      for (let k = 0; k < cloth.n; k++) cloth.set(k, Q.rotate(turn, cloth.at(k)));
+      this.pos = pos;
+      this.q = q;
+      this.glide = null;
+      this.tail = this.held || this.fall && this.tail > 0 ? POLE.carried : -POLE.buried;
+      cloth.shade();
+      this.version++;
+    }
+
+    /**
+     * Derruba: o jato do motor faz com ela o que fez com a da Apollo 11.
+     * @param {number[]} away direção do tombo @param {boolean} [loose] vale também para a que ainda não está firme
+     */
+    knock(away, loose = false) {
+      if (this.fall || this.held || !this.done && !loose) return false;
+      this.age = Math.max(this.age, PLANT_TIME);
+      const flat = [away[0], 0, away[2]];
+      this.topple(V.len(flat) > 0.05 ? V.norm(flat) : Q.rotate(Q.y(this.yaw), [0, 0, 1]), 0.02, 0.35);
       this.asleep = false;
       return true;
     }
@@ -350,24 +559,17 @@
         return;
       }
       this.left = Math.min(this.left + dt, 0.05);
-      for (; this.left >= STEP; this.left -= STEP) {
-        this.age += STEP;
-        const f = this.fall;
-        // haste tombando em volta do pé: 3g/2L
-        if (f && f.angle < 1.49) {
-          f.rate += (1.5 * gravity / POLE.top * Math.sin(f.angle)) * STEP;
-          f.angle += f.rate * STEP;
-          if (f.angle >= 1.49) {
-            f.angle = 1.49;
-            f.rate = 0;
-          }
-        }
+      const steps = Math.floor(this.left / STEP + 1e-6);
+      this.left -= steps * STEP;
+      for (let left = steps; left > 0; left--) {
+        this.clock(STEP, gravity);
+        this.follow(STEP, 1 / left);
         this.pinAll();
         this.cloth.step(
-          STEP, gravity, FADE + (this.still > 25 ? 1.5 : 0), blown ? this.wind : null, 0.012,
-          this.done ? ITERATIONS : ITERATIONS * 2
+          STEP, gravity, FADE + (this.still > 25 ? 1.5 : 0), blown ? this.wind : null,
+          this.ground - this.pos[1] + 0.012, this.done ? ITERATIONS : ITERATIONS * 2
         );
-        if (this.done && (!f || f.angle >= 1.49)) this.still += STEP;
+        if (this.done && !this.held && !this.tug && !(this.fall && this.fall.angle < FLAT)) this.still += STEP;
       }
       this.cloth.shade();
       this.version++;
@@ -416,7 +618,7 @@
         }
       }
     };
-    tube(flag.onPole(-POLE.buried), flag.poleTop(), POLE.radius);
+    tube(flag.onPole(flag.tail), flag.poleTop(), POLE.radius);
     tube(flag.onRod(-0.03), flag.onRod(flag.rod + 0.01), ROD_RADIUS);
     return out;
   };

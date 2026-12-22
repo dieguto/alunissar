@@ -7,7 +7,7 @@
 (function () {
   const LUA = window.LUA = window.LUA || {};
   const G = LUA.gl, T = LUA.terrain;
-  const HALF = 64, HOLE = 30, BASE = 0.15, LEVELS = 11, MICRO_RANGE = 1.2, MARKS = 8;
+  const HALF = 64, HOLE = 30, BASE = 0.15, LEVELS = 11, MICRO_RANGE = 1.2, MARKS = 14;
 
   const VS = `
 #include <frame>
@@ -93,9 +93,11 @@ void main() {
     vec2 off = xz - uMark[i].xy;
     float d = length(off), size = uMark[i].z, w = max(fwidth(d) * 1.1, size * .012);
     float ink = smoothstep(w * 1.6, w * .6, abs(d - size));
-    // tipo 2: aro tracejado que gira · tipos 1 e 2: miolo fraco
-    if (uMark[i].w > 1.5) ink *= smoothstep(-.1, .1, sin(atan(off.y, off.x) * 12. + uEye.w * 1.5));
-    if (uMark[i].w > .5) ink = max(ink, .16 * smoothstep(size, size * .2, d));
+    // tipos pares, menos o 0: aro tracejado que gira · 1 e 2: miolo fraco · 3 e 4: só um brilho rente ao aro
+    float kind = uMark[i].w;
+    if (kind > 1. && mod(kind, 2.) < .5) ink *= smoothstep(-.1, .1, sin(atan(off.y, off.x) * 12. + uEye.w * 1.5));
+    if (kind > 2.5) ink = max(ink, .26 * smoothstep(size - 2.2, size, d) * step(d, size));
+    else if (kind > .5) ink = max(ink, .16 * smoothstep(size, size * .2, d));
     color = mix(color, uMarkColor[i].rgb, ink * uMarkColor[i].a);
   }
   outColor = vec4(encode(color), 1.);

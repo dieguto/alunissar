@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// A Jaci inteira: a física do pouso mais o que se mexe nela (escotilha, porão e rampa, antena, pernas), a
+// Uma nave inteira: a física do pouso mais o que se mexe nela (escotilha, porão e rampa, antena, pernas), a
 // chama do motor e, se der errado, os pedaços voando.
 'use strict';
 
@@ -11,20 +11,24 @@
   const { sat, damp, clamp, lerp, smooth } = M;
   const LOOSE = ['hatch', 'bay', 'dish']; // o que se solta numa queda
   const STEP = 0.31, RAIL = 0.23; // degrau da escada e meia largura dos corrimãos (m)
+  const SIZE = { whole: 6.9, wreck: 60 }; // m: raio que contém a nave inteira e os pedaços dela
+  const NEAR = 14; // m: quem está mais perto que isto está ao pé da nave
 
   class Ship {
     /**
      * @param {{mesh: object, cockpit: object, surface: LUA.Surface, rocks: LUA.Rocks, fx: LUA.Effects,
-     * earth: number[]}} o cockpit: o que se vê de dentro · earth: direção da Terra, para onde a antena aponta
+     * earth: number[], team?: object}} o cockpit: o que se vê de dentro · earth: direção da Terra, para onde a antena
+     * aponta · team: pintura da nação (LUA.nationLook)
      */
-    constructor({ mesh, cockpit, surface, rocks, fx, earth }) {
+    constructor({ mesh, cockpit, surface, rocks, fx, earth, team = null }) {
       Object.assign(this, { surface, fx, earth });
       this.lander = new LUA.Lander({ terrain: surface.terrain, solids: (x, z, r) => rocks.solids(x, z, r) });
       this.anchors = this.lander.anchors;
       this.rig = new LUA.Rig(LUA.landerModel.BONES);
-      this.object = { mesh, rig: this.rig, dust: 0.35, dustTop: 2.4 };
+      this.object = { mesh, rig: this.rig, dust: 0.35, dustTop: 2.4, team, size: SIZE.whole };
       this.cabin = { mesh: cockpit, rig: new LUA.Rig([{ name: 'body', at: [0, 0, 0] }]), noShadow: true };
       this.rests = Object.fromEntries(LUA.landerModel.BONES.map(b => [b.name, b.at]));
+      this.ramped = false;
       this.reset();
     }
 
@@ -34,12 +38,16 @@
       this.want = { hatch: 0, bay: 0 };
       this.slope = 0.55;
       this.wreck = null;
-      this.surface.closeRamp();
+      this.object.size = SIZE.whole;
+      this.foldRamp();
       this.rig.reset();
       this.pose();
     }
 
     get yaw() { return this.lander.yaw; }
+
+    /** O ponto está ao pé da nave? @param {number[]} p */
+    near(p) { return Math.hypot(p[0] - this.lander.pos[0], p[2] - this.lander.pos[2]) < NEAR; }
 
     // ---- porão ------------------------------------------------------------------------------------------
     /** Manda abrir o porão. A inclinação da rampa é a que faz a ponta encostar no chão daquele lugar. */
@@ -62,7 +70,13 @@
 
     closeBay() {
       this.want.bay = 0;
-      this.surface.closeRamp();
+      this.foldRamp();
+    }
+
+    /** O chão tem uma rampa só: quem a abriu é quem a recolhe. */
+    foldRamp() {
+      if (this.ramped) this.surface.closeRamp();
+      this.ramped = false;
     }
 
     /** Piso do porão e direção da saída, no mundo. */
@@ -105,11 +119,23 @@
       return { feet: foot, hands: hand };
     }
 
+    /** Põe alguém na escada, a `s` metros do topo. @param {LUA.Astronaut} who @param {object} ladder de ladder() */
+    climb(dt, who, ladder, s) {
+      const w = who.walker;
+      w.pos = ladder.at(s).slice();
+      w.yaw = ladder.yaw;
+      w.yawRate = w.impact = 0;
+      w.stand();
+      who.lookAhead();
+      who.animate(dt, { type: 'climb', ...this.hold(ladder, s) });
+    }
+
     // ---- queda ------------------------------------------------------------------------------------------
     /** Solta porta, porão e antena, abre as pernas e deita o corpo no chão. */
     shatter(rng) {
       const l = this.lander, away = V.limit(l.vel, 5);
       const lean = V.norm([away[0] * 0.12 + rng.range(-0.4, 0.4), 0.9, away[2] * 0.12 + rng.range(-0.4, 0.4)]);
+      this.object.size = SIZE.wreck;
       this.wreck = {
         age: 0,
         from: l.q,
@@ -179,6 +205,7 @@
       if (this.bay === 1 && before < 1) {
         const b = this.anchors.bay;
         this.surface.openRamp(this.lander.point(b.hinge), this.tip, b.half, 1.7);
+        this.ramped = true;
         this.fx.dust.spray(this.tip, { count: 60, up: 0.7, out: 1.4, size: 0.06, alpha: 0.5, radius: 0.5 });
       }
       this.pose();

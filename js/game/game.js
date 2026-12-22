@@ -1,5 +1,6 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// O jogo: guarda a missão, troca de modo, pausa, fotografa, grava a partida e monta a cena de cada quadro.
+// O jogo: guarda a partida, troca de modo, pausa, fotografa e monta a cena de cada quadro. O que vale em cada tipo de
+// partida mora em `rules` (Solo ou Contest).
 'use strict';
 
 (function () {
@@ -11,7 +12,6 @@
   const DARK_EXPOSURE = 2.7, DAY_EXPOSURE = 0.92;          // o olho se acostuma com a sombra das crateras
   const GLARE = 0.16; // de costas para o Sol o chão devolve mais luz: a exposição fecha esta fração, e abre contra ele
   const SHIP_SIZE = 2.4; // m: raio que tapa uma etiqueta
-  const MARKER = { curupira: 8, jaci: 5, saci: 5, sonda: 4, boitata: 5 }; // altura da etiqueta de cada local (m)
   /** Mãos fora do controle: o modo continua vivo, mas ninguém manda. */
   const NOBODY = {
     down: () => false,
@@ -31,6 +31,8 @@
       this.rng = new M.Rng(CONFIG.seed + 1);
       this.modes = Object.fromEntries(Object.entries(LUA.modes).map(([name, Mode]) => [name, new Mode(this)]));
       this.mission = new LUA.Mission(CONFIG.sites);
+      this.rules = new LUA.Solo({ game: this });
+      this.last = {};
       this.time = 0;
       this.day = 1;
       this.design = 0;
@@ -61,6 +63,7 @@
       this.modeName = name;
       this.mode = this.modes[name];
       this.mode.lamps = [];
+      this.hud.el.hud.dataset.mode = name;
       this.mode.enter(options);
     }
 
@@ -75,25 +78,25 @@
       this.hud.fade(0);
       this.hud.mute(false);
       this.hud.show(false);
-      this.hud.card(null);
+      this.hud.clear();
       this.radio.clear();
       this.input.playing = false;
       this.input.free();
       this.world.reset();
+      this.rules = new LUA.Solo({ game: this });
       this.go('title');
-      const saved = LUA.store.read('mission', null), button = document.getElementById('resume-save');
-      button.hidden = !saved;
-      if (saved) button.textContent = `Continuar com ${saved.done.length} de ${CONFIG.sites.length}`;
       this.menu.trail = [];
+      this.menu.showNations();
       this.menu.show('title');
     }
 
     /**
      * Começa a jogar.
-     * @param {{landed?: boolean, saved?: boolean, auto?: boolean}} [o] landed: já com a nave no chão · saved:
-     * retoma a partida gravada · auto: piloto automático na descida
+     * @param {{landed?: boolean, saved?: boolean, auto?: boolean, nations?: number}} [o] landed: já com a nave no chão ·
+     * saved: retoma o passeio gravado · auto: piloto automático na descida · nations: quantas disputam; 1 é sozinho
      */
-    begin({ landed = false, saved = false, auto = false } = {}) {
+    begin({ landed = false, saved = false, auto = false, nations = 1 } = {}) {
+      this.last = { landed, nations };
       this.menu.close();
       this.audio.start();
       this.paused = false;
@@ -106,7 +109,10 @@
         this.radio.said.clear();
         this.mission = new LUA.Mission(CONFIG.sites);
         this.world.reset();
+        this.hud.clear();
         this.checkpoint = null;
+        this.shuffle();
+        this.rules = nations > 1 ? new LUA.Contest({ game: this, nations, landed }) : new LUA.Solo({ game: this });
         if (data) {
           this.mission.load(data);
           this.design = data.design || 0;
@@ -120,6 +126,16 @@
         if (data) for (const f of data.flags) this.world.raise(f);
         this.go('walk', {});
       });
+    }
+
+    /** Outra partida igual à última. */
+    again() { this.begin(this.last); }
+
+    /** Cada partida tem o seu sorteio, e a mesma semente dá sempre a mesma sequência de partidas. */
+    shuffle() {
+      const played = LUA.store.read('played', 0);
+      LUA.store.write('played', played + 1);
+      this.rng = new M.Rng(CONFIG.seed + 1 + played);
     }
 
     /** Nave pousada e de porta aberta num ponto. */
@@ -153,33 +169,6 @@
         this.world.ship.hatch = 0;
         this.go('flight', {});
       });
-    }
-
-    /** Todos os locais com bandeira: mostra os números e deixa a pessoa passear. */
-    finish() {
-      const s = this.mission.stats, num = LUA.number;
-      this.hud.card({
-        title: 'Missão cumprida',
-        text: 'As cinco bandeiras vão ficar aí por milhões de anos.',
-        seconds: 24,
-        rows: [
-          ['Tempo', LUA.clockText(s.time)], ['A pé', `${num(s.walked)} m`], ['Com o Caramelo', `${num(s.robot)} m`],
-          ['Pulos', num(s.jumps)], ['Bandeiras', num(s.flags)],
-          ['Pouso mais macio', s.softest === null ? 'nenhum' : `${num(s.softest, 1)} m/s`],
-        ],
-      });
-    }
-
-    save() {
-      const flags = this.world.flags.filter(f => !f.fall).map(f => ({
-        x: f.pos[0],
-        z: f.pos[2],
-        yaw: f.yaw,
-        design: f.design,
-        by: f.by,
-        site: f.site,
-      }));
-      LUA.store.write('mission', { ...this.mission.save(), flags, ship: this.checkpoint, design: this.design });
     }
 
     // ---- pausa e foto -------------------------------------------------------------------------------------
@@ -306,8 +295,11 @@
       if (input.hit('KeyH')) hud.mute(!hud.off);
 
       this.time += dt;
-      if (this.modeName !== 'title') this.mission.stats.time += dt;
       mode.update(dt);
+      if (this.modeName !== 'title') {
+        this.mission.stats.time += dt;
+        this.rules.update(dt);
+      }
       world.update(dt, this.time, this.mode.focus());
       this.radio.update(dt);
       hud.update(dt);
@@ -336,61 +328,52 @@
       }
     }
 
-    /** A nave está na frente do ponto p? Vale para a etiqueta não aparecer desenhada no casco. */
+    /** A Terra está no meio da tela? */
+    seesEarth() { return V.dot(this.camera.pose.fwd, this.world.renderer.sky.earth) > 0.9; }
+
+    /** Alguma nave está na frente do ponto p? Vale para a etiqueta não aparecer desenhada no casco. */
     behindShip(p) {
-      const { eye } = this.camera.pose, ship = this.world.ship.lander.pos;
-      const way = V.sub(p, eye), far = V.len(way), dir = V.mul(way, 1 / far), to = V.sub(ship, eye);
-      const along = V.dot(to, dir);
-      return along > 0 && along < far && V.len(V.mad(to, dir, -along)) < SHIP_SIZE;
+      const { eye } = this.camera.pose, way = V.sub(p, eye), far = V.len(way), dir = V.mul(way, 1 / far);
+      return this.world.ships.some(({ lander }) => {
+        const to = V.sub(lander.pos, eye), along = V.dot(to, dir);
+        return along > 0 && along < far && V.len(V.mad(to, dir, -along)) < SHIP_SIZE;
+      });
     }
 
-    /** Bússola, etiquetas e lista de locais. */
+    /** O que serve de referência em qualquer partida: a zona de pouso, a nave e o companheiro. */
+    landmarks() {
+      const { world, modeName, mode } = this, { robot, astronaut, ship, terrain } = world, list = [];
+      if (modeName !== 'flight') {
+        list.push({ at: ship.lander.pos, name: LUA.text.ship, kind: 'ship', edge: this.rules.calm }); // na partida ninguém volta a ela
+      } else if (!this.checkpoint) {
+        list.push({ at: [0, terrain.height(0, 0), 0], name: LUA.text.zone, kind: 'ship', label: { lift: 1, near: 25 } });
+      }
+      if (modeName !== 'walk' || !robot.out) return list;
+      const dog = mode.who === 'robot';
+      list.push({ at: (dog ? astronaut : robot).pos, name: dog ? 'Astronauta' : 'Caramelo', kind: 'robot' });
+      return list;
+    }
+
+    /** Bússola, etiquetas e placar. */
     report() {
-      const { hud, world, mission, camera } = this;
+      const { hud, camera, rules } = this;
       if (this.modeName === 'title' || hud.off) return;
-      const me = this.mode.focus();
-      const aim = p => ({
-        angle: Math.atan2(-(p[0] - me[0]), -(p[2] - me[2])),
-        distance: Math.hypot(p[0] - me[0], p[2] - me[2]),
+      const me = this.mode.focus(), aspect = innerWidth / innerHeight, labels = [];
+      const items = [...rules.signs(), ...this.landmarks()].map(({ at, label, ...sign }) => {
+        const dx = at[0] - me[0], dz = at[2] - me[2], distance = Math.hypot(dx, dz);
+        const item = { ...sign, angle: Math.atan2(-dx, -dz), distance };
+        if (!label || distance <= label.near) return item;
+        const top = [at[0], at[1] + label.lift, at[2]], on = camera.project(top, aspect);
+        const beside = on && on[0] > 0.03 && on[0] < 0.97 && on[1] > 0.12 && on[1] < 0.9;
+        // no canto de cima ficam os locais ou o placar
+        if (!beside || on[0] < 0.17 && on[1] < 0.24 || this.behindShip(top)) return item;
+        labels.push({ ...label, at: on, text: sign.name, distance, color: sign.color, item });
+        return item;
       });
-      const walking = this.modeName === 'walk';
-      const flying = this.modeName === 'flight';
-      const items = [];
-      for (const s of mission.sites) {
-        items.push({ ...aim([s.x, 0, s.z]), name: LUA.text.sites[s.id].name, kind: s.done ? 'done' : 'site' });
-      }
-      if (!flying) {
-        items.push({ ...aim(world.ship.lander.pos), name: 'Jaci', kind: 'ship' });
-      } else if (!this.checkpoint) items.push({ ...aim([0, 0, 0]), name: 'Zona de pouso', kind: 'ship' });
-      if (walking && world.robot.out) {
-        const other = this.mode.who === 'robot' ? world.astronaut : world.robot;
-        items.push({ ...aim(other.pos), name: this.mode.who === 'robot' ? 'Astronauta' : 'Caramelo', kind: 'robot' });
-      }
-      const aspect = innerWidth / innerHeight;
-      const labels = [];
-      const label = (p, name, near) => {
-        const far = Math.hypot(p[0] - me[0], p[2] - me[2]);
-        const at = far > near ? camera.project(p, aspect) : null;
-        const beside = at && at[0] > 0.03 && at[0] < 0.97 && at[1] > 0.12 && at[1] < 0.9;
-        // no canto de cima fica a lista de locais
-        if (!beside || at[0] < 0.17 && at[1] < 0.24 || this.behindShip(p)) return;
-        labels.push({ at, text: `${name}  ${LUA.number(far)} m` });
-        const twin = items.find(it => it.name === name);
-        if (twin) twin.quiet = true;
-      };
-      if (flying && !this.checkpoint) {
-        label([0, world.terrain.height(0, 0) + 1, 0], 'Zona de pouso', 25);
-      } else if (walking || flying) {
-        for (const s of mission.sites) {
-          if (!s.done) {
-            label([s.x, world.terrain.height(s.x, s.z) + MARKER[s.id], s.z], LUA.text.sites[s.id].name, s.r + 6);
-          }
-        }
-      }
-      hud.markers(labels);
+      for (const l of hud.markers(labels)) l.item.quiet = true;
       const { fwd } = camera.pose; // olhando para baixo a direção não diz o rumo: vale o giro da câmera
       hud.compass(Math.abs(fwd[1]) > 0.9 ? camera.yaw : Math.atan2(-fwd[0], -fwd[2]), items);
-      hud.checklist(mission.sites);
+      rules.board(hud);
     }
 
     draw() {
@@ -403,11 +386,11 @@
         focus: mode.focus(),
         sun: SUN,
         fill: FILL,
-        objects: world.objects(),
+        objects: world.objects(photo ? null : mode.sight),
         lamps: mode.lamps,
         marks: photo ? [] : world.marks,
         flags: world.flags,
-        jets: world.ship.flames(),
+        jets: world.flames(),
         look: {
           exposure,
           frost: photo ? 0 : this.look.frost,

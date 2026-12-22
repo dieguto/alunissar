@@ -14,12 +14,13 @@ function monkey(seed, minutes) {
   const TAP = ['KeyE', 'KeyE', 'KeyT', 'KeyG', 'KeyV', 'KeyL', 'KeyF', 'KeyF', 'KeyB', 'KeyR', 'KeyC', 'KeyP', 'KeyH'];
   const finite = (name, v) => { if (![].concat(v).every(Number.isFinite)) wrong.add(name + ' inválido: ' + v); };
   const check = () => {
-    const { ship, astronaut, robot, terrain, flags } = game.world, p = game.camera.pose;
+    const { ship, astronaut, robot, terrain, flags, rivals } = game.world, p = game.camera.pose;
     finite('nave', ship.lander.pos);
     finite('astronauta', astronaut.pos);
     finite('robô', robot.pos);
     finite('câmera', [...p.eye, ...p.fwd]);
     for (const f of flags) finite('bandeira', f.pos);
+    for (const r of rivals) finite(r.nation.id, [...r.astronaut.pos, ...r.ship.lander.pos]);
     if (game.modeName === 'walk') {
       for (const a of [astronaut, robot]) {
         if (a.pos[1] < terrain.height(a.pos[0], a.pos[2]) - 0.05) wrong.add(a.kind + ' embaixo do chão');
@@ -52,7 +53,7 @@ function monkey(seed, minutes) {
   return { wrong: [...wrong], seen, stats: game.mission.stats };
 }
 
-for (const [seed, start] of [[11, '{}'], [29, '{ landed: true }'], [47, '{ landed: true }']]) {
+for (const [seed, start] of [[11, '{}'], [29, '{ landed: true }'], [47, '{ landed: true, nations: 3 }'], [83, '{ nations: 6 }']]) {
   test(`semente ${seed}: ${MINUTES} minutos ao acaso`, { concurrency: true }, async t => {
     const page = await openGame({ width: 480, height: 270 });
     t.after(() => page.close());

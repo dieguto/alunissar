@@ -80,6 +80,12 @@
     /** Direção no mundo de um vetor do modelo preso a este osso. */
     dir(name, d) { return M4.dir(this.world[this.index(name)], d); }
 
+    /** Rotação do osso no mundo. @param {string|number} bone nome ou número */
+    turn(bone) {
+      const w = this.world[typeof bone === 'number' ? bone : this.index(bone)];
+      return Q.basis([w[0], w[1], w[2]], [w[4], w[5], w[6]], [w[8], w[9], w[10]]);
+    }
+
     /** Matrizes prontas para o shader, relativas ao olho: as contas grandes ficam em precisão dupla aqui. */
     palette(eye) {
       for (let i = 0; i < this.world.length; i++) {
@@ -95,6 +101,62 @@
   }
 
   LUA.Rig = Rig;
+
+  /**
+   * Troca de animação sem tranco. No instante da troca guarda a diferença entre a pose que estava na tela e a
+   * primeira da animação nova, e daí em diante soma essa diferença cada vez menor. Só a nova precisa rodar.
+   */
+  class Settle {
+    /** @param {Rig} rig o primeiro osso é a raiz */
+    constructor(rig) {
+      this.rig = rig;
+      this.k = 0;
+      this.time = 1;
+      this.old = null;
+    }
+
+    /** Guarda a pose da tela; a diferença é medida no próximo apply. @param {number} time s até sumir */
+    start(time) {
+      const { rig } = this, w = rig.world[0];
+      this.old = {
+        p: [w[12], w[13], w[14]],
+        q: rig.turn(0),
+        local: rig.q.slice(),
+      };
+      this.time = time;
+      this.k = 1;
+    }
+
+    /** Esquece a diferença: o corpo mudou de lugar de propósito. */
+    drop() {
+      this.old = null;
+      this.k = 0;
+    }
+
+    /** Corrige a pose recém-escrita, antes de resolver. @param {number[]} p @param {number[]} q raiz do corpo no mundo */
+    apply(dt, p, q) {
+      if (!this.k) return;
+      const { rig, old } = this;
+      const at = V.add(p, Q.rotate(q, V.add(rig.at[0], rig.t[0]))), turn = Q.mul(q, rig.q[0]);
+      if (old) {
+        this.gap = {
+          p: V.sub(old.p, at),
+          q: Q.mul(old.q, Q.conj(turn)),
+          local: rig.q.map((now, i) => Q.mul(old.local[i], Q.conj(now))),
+        };
+        this.old = null;
+      }
+      this.k = Math.max(0, this.k - dt / this.time);
+      const k = this.k * this.k * (3 - 2 * this.k), part = d => Q.slerp(Q.id(), d, k);
+      const back = Q.conj(q);
+      const world = V.mad(at, this.gap.p, k);
+      rig.t[0] = V.sub(Q.rotate(back, V.sub(world, p)), rig.at[0]);
+      for (let i = 1; i < rig.q.length; i++) rig.q[i] = Q.mul(part(this.gap.local[i]), rig.q[i]);
+      rig.q[0] = Q.mul(back, Q.mul(part(this.gap.q), turn));
+    }
+  }
+
+  LUA.Settle = Settle;
 
   /**
    * Cinemática inversa de dois ossos pela lei dos cossenos.

@@ -10,7 +10,7 @@ const TICK = 1 / 60;
  * só enxerga o que recebe e o que existe na página.
  */
 function hands(tick) {
-  const { game } = window, text = id => document.getElementById(id);
+  const { game, LUA } = window, text = id => document.getElementById(id), SIGHT = 8; // m que se olha à frente
   const frame = keys => {
     game.input.held = new Set(keys);
     game.update(tick);
@@ -34,23 +34,35 @@ function hands(tick) {
       game.input.fresh.add(code);
       frame([]);
     },
-    /** Vai até perto de (x, z), com a câmera virada para lá. Devolve quantos segundos levou, ou -1. */
-    go(x, z, near = 1.5, limit = 260, keys = ['KeyW', 'ShiftLeft']) {
-      let stuck = 0, dodge = 0;
+    /**
+     * Vai correndo até perto de (x, z), com a câmera virada para lá, desviando das pedras que vê, e chega andando, como
+     * quem não quer bater no que estiver ali. Devolve quantos segundos levou, ou -1. rush: chega sem frear
+     */
+    go(x, z, near = 1.5, limit = 260, rush = false) {
+      const { world } = game;
+      let stuck = 0, dodge = 0, turn = 0;
       for (let t = 0; t < limit; t += tick) {
-        const p = game.mode.focus(), dx = x - p[0], dz = z - p[2];
-        if (Math.hypot(dx, dz) < near) {
+        const p = game.mode.focus(), dx = x - p[0], dz = z - p[2], far = Math.hypot(dx, dz), { me } = game.mode;
+        if (me.fallen) { // tropeçou no caminho: levanta e continua
+          frame(me.lying && Math.floor(t * 4) % 2 ? ['Space'] : []);
+          continue;
+        }
+        if (far < near) {
           game.input.held.clear();
           return Math.round(t);
         }
-        stuck = game.mode.me.walker.speed < 0.6 ? stuck + tick : 0;
+        stuck = me.walker.speed < 0.6 ? stuck + tick : 0;
         if (stuck > 0.8) { // tem pedra na frente: contorna
           dodge = 1.6;
           stuck = 0;
         }
         dodge = Math.max(0, dodge - tick);
-        game.camera.yaw = Math.atan2(-dx, -dz) + (dodge > 0 ? 1.1 : 0);
-        frame(keys);
+        const blocks = [...world.fixed(p[0], p[2], SIGHT), ...world.hulls(p[0], p[2], SIGHT + 6)].filter(s => s.y - s.r < p[1] + 1.9);
+        ({ turn } = LUA.steer({
+          at: [p[0], p[2]], want: [dx / far, dz / far], reach: Math.min(SIGHT, far), radius: me.walker.spec.radius, blocks, last: turn,
+        }));
+        game.camera.yaw = Math.atan2(-dx, -dz) - turn + (dodge > 0 ? 1.1 : 0);
+        frame(rush || far > near + 5 ? ['KeyW', 'ShiftLeft'] : ['KeyW']);
       }
       return -1;
     },

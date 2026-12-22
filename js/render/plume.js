@@ -5,7 +5,7 @@
 
 (function () {
   const LUA = window.LUA = window.LUA || {};
-  const G = LUA.gl, V = LUA.v3, SEG = 24, RINGS = 12, MAX = 20;
+  const G = LUA.gl, V = LUA.v3, SEG = 24, RINGS = 12, MAX = 48;
   const VS = `
 #include <frame>
 // origem, força · direção, sorteio · raio, abertura, comprimento, tipo

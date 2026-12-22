@@ -112,7 +112,8 @@
       this.dragging = false;
     }
 
-    down(code) { return this.held.has(code) || this.padHeld.has(code); }
+    /** Apertada agora. Um toque mais curto que um quadro também conta, no quadro em que chegou. */
+    down(code) { return this.held.has(code) || this.padHeld.has(code) || this.fresh.has(code); }
     /** Verdadeiro só no quadro em que a tecla desceu. */
     hit(code) { return this.fresh.has(code); }
     axis(minus, plus) { return (this.down(plus) ? 1 : 0) - (this.down(minus) ? 1 : 0); }

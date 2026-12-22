@@ -376,6 +376,18 @@
       a.tone({ freq: 88, to: 38, dur: 0.24, gain: 0.55 * s, bus: a.touch });
       a.burst({ freq: 420, to: 80, dur: 0.26, gain: 0.55 * s });
     },
+    thud: (a, { strength: s }) => {
+      a.tone({ freq: 62, to: 30, dur: 0.3, gain: 0.7 * s, bus: a.touch });
+      a.burst({ freq: 520, to: 70, dur: 0.34, gain: 0.8 * s });
+      a.burst({ type: 'bandpass', freq: 900, to: 420, q: 0.8, dur: 0.3, gain: 0.06 * s, attack: 0.03, bus: a.suit });
+    },
+    helmet: (a, { strength: s }) => { // o policarbonato do capacete no pó
+      a.tone({ freq: 720, to: 540, type: 'triangle', dur: 0.09, gain: 0.16 * s, bus: a.suit });
+      a.tone({ freq: 1480, to: 1300, dur: 0.05, gain: 0.05 * s, bus: a.suit });
+    },
+    whirl: (a, { strength: s }) => {
+      a.burst({ type: 'bandpass', freq: 520, to: 1300, q: 0.9, dur: 0.55, gain: 0.07 * s, attack: 0.18, bus: a.suit });
+    },
     robotStep: (a, { strength: s }) => {
       a.tone({ freq: 310, to: 150, type: 'triangle', dur: 0.045, gain: 0.12 * s, bus: a.touch });
       a.burst({ freq: 700, to: 200, dur: 0.05, gain: 0.2 * s });
@@ -391,14 +403,14 @@
         a.tone({ freq: 880, to: 340, type: 'square', dur: 0.09, gain: 0.04, wait: w + 0.055 });
       }
     },
-    drill: a => {
-      a.burst({ freq: 340, to: 140, dur: 0.22, gain: 0.4 });
-      a.tone({ freq: 150, to: 80, type: 'triangle', dur: 0.18, gain: 0.25, bus: a.touch });
-      a.tone({ freq: 1240, to: 1180, dur: 0.12, gain: 0.03, bus: a.touch });
+    drill: (a, { strength: s }) => {
+      a.burst({ freq: 340, to: 140, dur: 0.22, gain: 0.4 * s });
+      a.tone({ freq: 150, to: 80, type: 'triangle', dur: 0.18, gain: 0.25 * s, bus: a.touch });
+      a.tone({ freq: 1240, to: 1180, dur: 0.12, gain: 0.03 * s, bus: a.touch });
     },
-    unfurl: a => {
-      a.burst({ type: 'bandpass', freq: 500, to: 1500, q: 0.6, dur: 0.5, gain: 0.14, attack: 0.12, bus: a.suit });
-      a.burst({ type: 'bandpass', freq: 1100, to: 600, q: 0.8, dur: 0.3, gain: 0.08, wait: 0.4, bus: a.suit });
+    unfurl: (a, { strength: s }) => {
+      a.burst({ type: 'bandpass', freq: 500, to: 1500, q: 0.6, dur: 0.5, gain: 0.14 * s, attack: 0.12, bus: a.suit });
+      a.burst({ type: 'bandpass', freq: 1100, to: 600, q: 0.8, dur: 0.3, gain: 0.08 * s, wait: 0.4, bus: a.suit });
     },
     flagSet: a => run(a, [62, 69, 74, 78], 0.09, { dur: 1.1, gain: 0.06, attack: 0.02 }),
     contact: a => {
@@ -444,6 +456,25 @@
       chords.forEach((chord, i) => {
         const dur = i === chords.length - 1 ? 4.5 : 1.3;
         for (const m of chord) a.tone({ freq: NOTE(m), type: 'triangle', dur, gain: 0.05, attack: 0.03, wait: i * 0.8 });
+      });
+    },
+    // pique-bandeira
+    alarm: a => { // tem alguém na minha base
+      for (const w of [0, 0.22, 0.44]) {
+        a.tone({ freq: 1046, type: 'square', dur: 0.09, gain: 0.035, wait: w });
+        a.tone({ freq: 784, type: 'square', dur: 0.1, gain: 0.035, wait: w + 0.1 });
+      }
+    },
+    warning: a => run(a, [69, 68, 69, 68], 0.16, { type: 'square', dur: 0.15, gain: 0.028 }),
+    point: a => run(a, [62, 69, 74, 78], 0.08, { dur: 1.2, gain: 0.06, attack: 0.01 }),
+    tag: a => { // o tranco de um corpo no outro
+      a.tone({ freq: 118, to: 42, dur: 0.2, gain: 0.7, bus: a.touch });
+      a.burst({ freq: 800, to: 120, dur: 0.16, gain: 0.7 });
+    },
+    defeat: a => {
+      [[57, 60, 64], [55, 58, 62], [50, 53, 57, 62]].forEach((chord, i) => {
+        const dur = i === 2 ? 3.4 : 1.2;
+        for (const m of chord) a.tone({ freq: NOTE(m), type: 'triangle', dur, gain: 0.045, attack: 0.03, wait: i * 0.7 });
       });
     },
     // tons de Quindar das transmissões da Apollo

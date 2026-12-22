@@ -29,13 +29,27 @@ window.CONFIG = {
   // ---- Astronauta (massa com traje: 160 kg) -----------------------------------------------------
   walk_speed: { value: 1.5, min: 0.5, max: 4, step: 0.1 },            // m/s andando; acima de ~0,9 o passo já quer virar salto
   lope_speed: { value: 4.4, min: 1.5, max: 9, step: 0.1 },            // m/s correndo aos saltos
-  lope_hop: { value: 0.78, min: 0, max: 2, step: 0.02 },              // m/s para cima em cada passada: 0,19 m de altura, 0,96 s no ar
+  lope_hop: { value: 0.88, min: 0, max: 2, step: 0.02 },              // m/s para cima em cada passada: 0,24 m de altura, 1,1 s no ar
+  brake_hop: { value: 0.5, min: 0.1, max: 2, step: 0.02 },            // m/s para cima nas passadas curtas de quem arranca, vira ou freia
   stance_time: { value: 0.2, min: 0.05, max: 0.6, step: 0.01 },       // s com os pés no chão entre dois saltos
-  grip: { value: 9, min: 1.3, max: 30, step: 0.5 },                   // m/s² empurrando o chão; o atrito real daria 1,3 e parece gelo
-  air_grip: { value: 0.6, min: 0, max: 5, step: 0.1 },                // m/s² no ar: quase nada, não há em que se apoiar
+  traction: { value: 1.35, min: 0.2, max: 4, step: 0.05 },            // atrito da sola: a bota no pó real dá uns 0,8; é ele que diz em quantas passadas se arranca
+  grip: { value: 3.4, min: 0.8, max: 30, step: 0.1 },                 // m/s² andando, com um pé sempre no chão
+  air_grip: { value: 0.15, min: 0, max: 5, step: 0.05 },              // m/s² no ar: quase nada, não há em que se apoiar
   jump_min: { value: 1.5, min: 0.5, max: 4, step: 0.1 },              // m/s: toque rápido, 0,7 m
   jump_max: { value: 2.9, min: 1, max: 6, step: 0.1 },                // m/s: agachado até o fim, 2,6 m
   jump_charge: { value: 0.55, min: 0.1, max: 2, step: 0.05 },         // s agachando até a força máxima
+
+  // ---- Mortal, queda e levantar ------------------------------------------------------------------
+  flip_spin: { value: 0.7, min: 0.2, max: 1.2, step: 0.02 },         // fração de uma volta que o corpo aberto completa sozinho durante o voo
+  flip_tuck: { value: 3.6, min: 1.5, max: 6, step: 0.1 },             // vezes mais rápido encolhido: a inércia de 14 cai para 4 kg·m²
+  flip_clean: { value: 28, min: 5, max: 90, step: 1 },                // graus fora do prumo que ainda são chegada limpa
+  flip_stumble: { value: 54, min: 10, max: 120, step: 1 },            // até aqui tropeça e segura; mais que isso, cai
+  trip_speed: { value: 3, min: 1, max: 12, step: 0.1 },               // m/s contra pedra ou nave que derruba
+  hard_fall: { value: 5.4, min: 2, max: 15, step: 0.1 },              // m/s de queda que as pernas não seguram: 9 m de altura
+  fall_rub: { value: 0.8, min: 0.1, max: 2, step: 0.05 },             // atrito do traje deitado no pó
+  fall_drag: { value: 4.5, min: 0, max: 10, step: 0.1 },              // 1/s: o pó cede e freia quem escorrega
+  fall_brace: { value: 3, min: 0, max: 8, step: 0.1 },                // 1/s: braços e pernas abertos param de rolar o corpo
+  rise_time: { value: 2.5, min: 0.6, max: 6, step: 0.1 },             // s para levantar, vindo de costas
 
   // ---- Robô (quadrúpede, 62 kg) ------------------------------------------------------------------
   robot_walk: { value: 1.7, min: 0.5, max: 4, step: 0.1 },
@@ -43,6 +57,7 @@ window.CONFIG = {
   robot_hop: { value: 0.7, min: 0, max: 2, step: 0.02 },              // m/s para cima em cada salto do galope
   robot_stance: { value: 0.16, min: 0.05, max: 0.6, step: 0.01 },     // s com as patas no chão entre dois saltos
   robot_grip: { value: 11, min: 1.3, max: 30, step: 0.5 },
+  robot_air: { value: 0.6, min: 0, max: 5, step: 0.05 },              // m/s² no ar
   robot_jump: { value: 2.6, min: 1, max: 6, step: 0.1 },
 
   // ---- Missão --------------------------------------------------------------------------------
@@ -51,6 +66,24 @@ window.CONFIG = {
   cold_time: { value: 18, min: 5, max: 60, step: 1 },                 // s na sombra de Boitatá até o traje travar
   climb_speed: { value: 0.72, min: 0.3, max: 2, step: 0.02 },         // m/s na escada
   robot_follow: { value: 4.2, min: 2, max: 15, step: 0.1 },           // m que o Caramelo deixa entre ele e o astronauta
+
+  // ---- Pique-bandeira ------------------------------------------------------------------------
+  arena_side: { value: 90, min: 60, max: 400, step: 5 },             // m entre as zonas de pouso vizinhas
+  base_ring: { value: 8, min: 3, max: 25, step: 0.5 },                // m: raio do círculo da base, onde o dono está a salvo
+  base_gap: { value: 36, min: 20, max: 200, step: 1 },                // m entre duas bases, no mínimo
+  steal_time: { value: 1.5, min: 0.3, max: 5, step: 0.1 },            // s para arrancar uma bandeira do chão
+  carry_pace: { value: 0.86, min: 0.4, max: 1.2, step: 0.01 },        // vezes a velocidade de quem corre sem nada
+  touch_reach: { value: 0.98, min: 0.7, max: 3, step: 0.01 },         // m entre dois corpos que contam como pegar
+  touch_height: { value: 1.3, min: 0.5, max: 4, step: 0.1 },          // m: quem passa por cima disso não é pego
+  tackle_push: { value: 1.2, min: 0, max: 6, step: 0.1 },             // m/s a mais em quem é pego, no rumo do tranco
+  tackle_lift: { value: 0.3, min: 0, max: 2, step: 0.05 },            // m/s para cima: tira os pés do chão
+  shield_time: { value: 2.6, min: 0, max: 10, step: 0.1 },            // s sem poder ser pego nem pegar depois de levantar
+  rival_pace: { value: 0.95, min: 0.4, max: 1.3, step: 0.01 },        // vezes a sua velocidade
+  rival_react: { value: 0.55, min: 0.05, max: 3, step: 0.05 },        // s entre duas decisões dos adversários
+  rival_grace: { value: 60, min: 0, max: 300, step: 5 },              // s que eles esperam por quem ainda não fincou a base antes de atacar
+  rival_spree: { value: 16, min: 0, max: 60, step: 1 },               // s de contra-ataque: derrubou alguém, corre para a base vazia dele
+  match_height: { value: 170, min: 60, max: 1000, step: 10 },         // m acima do chão no começo da descida da partida
+  match_distance: { value: 190, min: 0, max: 1500, step: 10 },        // m até a zona de pouso
 
   // ---- Câmera --------------------------------------------------------------------------------
   camera_fov: { value: 55, min: 35, max: 90, step: 1 },               // graus na vertical
@@ -79,7 +112,7 @@ window.CONFIG = {
 // hill: h = altura, r = raio · flat: aplaina a zona de pouso
 window.CONFIG.landforms = [
   { type: 'flat', x: 0, z: 0, r: 70 },
-  { type: 'crater', x: -300, z: -345, d: 250, depth: 40, rim: 8, floor: 0.15 },   // Jaci
+  { type: 'crater', x: -300, z: -345, d: 250, depth: 40, rim: 8, floor: 0.15 },   // Iara
   { type: 'crater', x: 330, z: -350, d: 136, depth: 29, rim: 5, floor: 0.42 },    // Boitatá: fundo sempre no escuro
   { type: 'hill', x: -370, z: 170, h: 44, r: 150 },                               // Saci
 ];
@@ -88,10 +121,37 @@ window.CONFIG.landforms = [
 // r: a bandeira vale se for fincada a até r metros · robot: só o Caramelo aguenta
 window.CONFIG.sites = [
   { id: 'curupira', x: 95, z: -150, r: 17 },
-  { id: 'jaci', x: -218, z: -251, r: 20 },
+  { id: 'iara', x: -218, z: -251, r: 20 },
   { id: 'saci', x: -370, z: 170, r: 22 },
   { id: 'sonda', x: 260, z: 170, r: 15 },
   { id: 'boitata', x: 330, z: -350, r: 24, robot: true },
+];
+
+// ---- Nações do pique-bandeira, na ordem em que entram na partida ---------------------------------
+// ship: nome pintado na nave e nas costas · color: anel da base, bússola e placar · suit: faixas do traje · pack:
+// mochila · foil: as duas mantas térmicas da nave. O primeiro da lista é quem joga, com as cores do próprio modelo.
+window.CONFIG.nations = [
+  { id: 'brasil', name: 'Brasil', by: 'o Brasil', of: 'do Brasil', ship: '14-BIS', color: '#3ccf72' },
+  {
+    id: 'eua', name: 'EUA', by: 'os EUA', of: 'dos EUA', many: true, ship: 'EAGLE', color: '#5a92ff',
+    suit: ['#1f4f9c', '#b31942'], pack: '#54709f', foil: ['#c9a44c', '#5e4420'],
+  },
+  {
+    id: 'china', name: 'China', by: 'a China', of: 'da China', ship: 'CHANG’E', color: '#ff4b3e',
+    suit: ['#c8102e', '#ffde00'], pack: '#a63a34', foil: ['#e2b43a', '#a9791e'],
+  },
+  {
+    id: 'russia', name: 'Rússia', by: 'a Rússia', of: 'da Rússia', ship: 'LUNA', color: '#dfe8f5',
+    suit: ['#d52b1e', '#0039a6'], pack: '#3d444c', foil: ['#a3ada0', '#626d64'],
+  },
+  {
+    id: 'india', name: 'Índia', by: 'a Índia', of: 'da Índia', ship: 'VIKRAM', color: '#ff9f3d',
+    suit: ['#ff9933', '#138808'], pack: '#c27a35', foil: ['#e58f2c', '#a4551a'],
+  },
+  {
+    id: 'japao', name: 'Japão', by: 'o Japão', of: 'do Japão', ship: 'SLIM', color: '#ff94b8',
+    suit: ['#bc002d', '#f2a7bd'], pack: '#b9808f', foil: ['#d6d0c0', '#a08f6a'],
+  },
 ];
 
 // ---- Pedras postas à mão: o bloco rachado de Curupira ------------------------------------------

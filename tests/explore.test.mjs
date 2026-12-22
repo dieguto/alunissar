@@ -4,14 +4,14 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert';
 import { openGame } from '../tools/player.mjs';
 
-const WALK = ['curupira', 'jaci', 'saci', 'sonda'];
+const WALK = ['curupira', 'iara', 'saci', 'sonda'];
 const open = () => openGame({ width: 480, height: 270 });
 const goTo = (page, id, near = 4) => page.eval(`{
   const s = game.mission.sites.find(s => s.id === '${id}');
   play.go(s.x, s.z, ${near}, 260);
 }`);
 
-test('a pé: quatro bandeiras em quatro locais', async t => {
+test('a pé: quatro bandeiras em quatro locais', { concurrency: true }, async t => {
   const page = await open();
   t.after(() => page.close());
   await page.eval('game.begin({ landed: true }); play.step(1.5)');
@@ -23,7 +23,7 @@ test('a pé: quatro bandeiras em quatro locais', async t => {
   }
   assert.deepStrictEqual(page.errors, []);
 });
-test('no escuro de Boitatá o astronauta congela e é puxado; o Caramelo entra, finca e volta', async t => {
+test('no escuro de Boitatá o astronauta congela e é puxado; o Caramelo entra, finca e volta', { concurrency: true }, async t => {
   const page = await open();
   t.after(() => page.close());
   await page.eval(`game.begin({ landed: true }); play.step(1.5);
@@ -46,7 +46,7 @@ test('no escuro de Boitatá o astronauta congela e é puxado; o Caramelo entra, 
   assert.match(end.card, /Missão cumprida/);
   assert.deepStrictEqual(page.errors, []);
 });
-test('solto, o Caramelo segue o astronauta sem encostar nele', async t => {
+test('solto, o Caramelo segue o astronauta sem encostar nele', { concurrency: true }, async t => {
   const page = await open();
   t.after(() => page.close());
   await page.eval(`game.begin({ landed: true }); play.step(1.5); play.tap('KeyR');
