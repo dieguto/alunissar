@@ -3,17 +3,16 @@
 <!-- Date: 2026-12-22 -->
 # Game Brief: Alunissar
 
-## Nas suas palavras
-**Primeiro pedido.** "build me a moon landing and walking game, you dont need to use the "/prototype" / no game engine just raw code and math runs fully in the browser / quero ser um astronauta que pouso a nave, saio da nave, ando pela lua, controlo o robo pra andar também pela lua e finco bandeiras e vejo o espaço e a terra de fundo"
+## Objetivo
+**Primeira versão.** Pousar a nave, sair dela, andar pela Lua, controlar um robô e fincar bandeiras, com o espaço e a Terra ao fundo. Só código e matemática, rodando inteiro no navegador.
 
-**Depois de testar.** "jaci é um nome muito ruim, quero algum outro nome brasileiro / quero fazer tipo um pique bandeira, com outras 4 nações chegando, eua, china e russia, o objetivo é pousar e colocar a bandeira primeiro, depois que colocar a bandeira em algum lugar, tem que roubar a bandeira do outro, colocando a sua / melhore também a mecanica de pulo e de corrida que tenha a física da lua e se cair, conseguir se levantar, mas faça a mecanica de poder cair e também conseguir virar um mortal pra trás ou pra frente pulando"
+**Segunda versão, depois do teste.** Um pique-bandeira entre nações, com pulo e corrida na física da Lua, queda, levantar e mortal para a frente ou para trás.
 
-**Suas respostas.**
+**Regras definidas.**
 - Nave: 14-Bis. Robô: quadrúpede, o Caramelo.
-- Nações: Brasil, EUA, China, Rússia, Índia e Japão. No menu você escolhe de 1 a 6; com 1 é o passeio sozinho de antes, com cinco locais para bandeirar.
-- "cada vez que captura uma bandeira, tem que levar pra sua base que foi a primeira capturada, ganha ponto se levar pra base e finca essa bandeira na base (…) ganha quem juntar a quantidade da metade de times na partida +1"
-- "se estiver fora do circulo da base e for "pego" é roubado a bandeira de você"
-- Ser pego derruba.
+- Nações: Brasil, EUA, China, Rússia, Índia e Japão. No menu você escolhe de 1 a 6; com 1 é um passeio sozinho, com cinco locais para bandeirar.
+- A primeira bandeira fincada vira a base. Cada bandeira capturada vale ponto quando é levada e fincada na base. Ganha quem juntar metade das nações mais uma.
+- Quem for pego fora do círculo da base cai e perde a bandeira.
 
 O que está marcado *(decidi eu)* não foi perguntado a você.
 
