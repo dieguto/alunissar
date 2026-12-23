@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// Tudo o que existe na Lua do jogo, montado uma vez: relevo, camadas do desenho, nave, tripulação, sonda e
+// Tudo o que existe na Lua do jogo, montado uma vez: relevo, camadas do desenho, nave, tripulação, jipe, sonda e
 // bandeiras, mais as naves e os astronautas das outras nações quando há partida. Não sabe de missão, de regras nem
 // de teclas; os modos é que mexem nele.
 'use strict';
@@ -10,7 +10,8 @@
   // sonda torta, meio enterrada, com um painel caído ao lado
   const PROBE = { tilt: [0.7, 0.16, -0.2], sink: 0.1, panel: [2.7, 0.02, 1.5] };
   const NEAR_SHIP = 12, FLAGS_PER_FRAME = 6, LOOK_AROUND = 24 * M.DEG;
-  const STIFF = 75; // m: daqui para longe o pano de quem corre não precisa balançar
+  const POLE = { r: 0.28, y: 0.5 }; // m: um mastro de pé, para o jipe. Grosso o bastante para não passar entre as rodas dele
+  const STIFF = 75; // m: daqui para longe não se vê o pano mexer: uma bandeira tem 16 pixels de largura
   // quem passa entre a câmera e quem ela segue: m da linha de visada até onde some, até onde volta a aparecer inteiro,
   // e que parte do corpo some
   const VEIL = { in: 0.45, out: 1, most: 0.84 };
@@ -37,8 +38,12 @@
       const lander = world.model(LUA.landerModel.build()), cockpit = world.model(LUA.landerModel.buildCockpit());
       yield [0.94, 'Vestindo o traje'];
       const suit = world.model(LUA.AstronautBody.build()), dog = world.model(LUA.RobotBody.build());
+      yield [0.965, 'Montando o jipe'];
+      const jeep = world.model(LUA.RoverBody.build());
       yield [0.98, 'Acordando o Caramelo'];
-      world.populate({ lander, cockpit, suit, dog, probe: world.model(LUA.probeModel.build()) });
+      world.populate({ lander, cockpit, suit, dog, jeep, probe: world.model(LUA.probeModel.build()) });
+      yield [0.99, 'Dobrando as bandeiras'];
+      for (const design of LUA.flagDesigns.keys()) LUA.Flag.fold(design);
       return world;
     }
 
@@ -87,6 +92,7 @@
       renderer.add(new LUA.Flags(gl, renderer));
       this.dust = renderer.add(new LUA.Dust(gl, terrain, CONFIG.seed));
       renderer.add(new LUA.Plume(gl));
+      renderer.add(new LUA.Flares(gl));
       this.fx = new LUA.Effects({ tracks: this.tracks, dust: this.dust, audio, surface: this.surface });
     }
 
@@ -106,6 +112,9 @@
         surface,
         fx,
         solids: (x, z, r) => this.solids(x, z, r, astronaut),
+        walls: (x, z, r) => [
+          ...this.fixed(x, z, r), ...this.hulls(x, z, r + NEAR_SHIP), ...(this.jeep.out && !this.jeep.driver ? this.jeep.spheres() : []),
+        ],
         object: { mesh: meshes.suit, dust: 0.55, dustTop: 0.8, glow: 3, team: LUA.nationLook(nation, 'suit'), size: 1.6 },
       });
       return { nation, ship, astronaut, out: false };
@@ -132,7 +141,7 @@
       ].filter(Boolean);
     }
 
-    populate({ lander, cockpit, suit, dog, probe }) {
+    populate({ lander, cockpit, suit, dog, jeep, probe }) {
       const { surface, fx } = this;
       this.meshes = { lander, cockpit, suit };
       /** Quem joga. */
@@ -144,6 +153,13 @@
         fx,
         solids: (x, z, r) => this.solids(x, z, r, this.robot),
         object: { mesh: dog, dust: 0.5, dustTop: 0.35, glow: 3, size: 1.3 },
+      });
+      this.jeep = new LUA.Jeep({
+        surface,
+        fx,
+        solids: (x, z, r) => [...this.fixed(x, z, r), ...this.hulls(x, z, NEAR_SHIP), ...this.poles(x, z, r)],
+        earth: this.renderer.sky.earth,
+        object: { mesh: jeep, dust: 0.75, dustTop: 0.9, glow: 0.12, size: 2.6 },
       });
       this.showAstronaut = false;
       this.showCabin = false;
@@ -172,6 +188,7 @@
       this.knocked = [];
       this.rivals = [];
       this.marks = [];
+      this.jeep.stow();
       this.dust.clear();
       this.tracks.clear();
       this.tracks.stamp('crater', this.probe.at[0] + 0.4, this.probe.at[2] + 0.2, 0, 0.9, 2.1);
@@ -186,10 +203,11 @@
     }
 
     solids(x, z, r, self) {
-      const list = this.fixed(x, z, r);
+      const list = this.fixed(x, z, r), { jeep } = this;
       list.push(...this.hulls(x, z, NEAR_SHIP));
+      if (jeep.out && Math.hypot(jeep.pos[0] - x, jeep.pos[2] - z) < r + 3) list.push(...jeep.spheres());
       for (const who of this.people) {
-        if (who !== self && Math.hypot(who.pos[0] - x, who.pos[2] - z) < r + 2) list.push(who.sphere());
+        if (who !== self && !who.ride && Math.hypot(who.pos[0] - x, who.pos[2] - z) < r + 2) list.push(who.sphere());
       }
       return list;
     }
@@ -201,6 +219,12 @@
         if (Math.hypot(l.pos[0] - x, l.pos[2] - z) < r) list.push(...l.spheres());
       }
       return list;
+    }
+
+    /** Mastros de pé a até `r` metros: quem anda passa por eles, o jipe não. */
+    poles(x, z, r) {
+      return this.flags.filter(f => f.standing && Math.hypot(f.foot[0] - x, f.foot[2] - z) < r + POLE.r)
+        .map(({ foot }) => ({ x: foot[0], y: foot[1] + POLE.y, z: foot[2], r: POLE.r }));
     }
 
     /**
@@ -240,8 +264,10 @@
         return 'ship';
       }
       if (this.terrain.normal(x, z, 0.4)[1] < 0.8) return 'steep';
-      if (this.flags.some(f => !f.held && Math.hypot(f.pos[0] - x, f.pos[2] - z) < 0.8)) return 'flag';
+      if (this.flags.some(f => !f.held && !f.flight && Math.hypot(f.pos[0] - x, f.pos[2] - z) < 0.8)) return 'flag';
       if (near(this.probe.solid, 1)) return 'probe';
+      const jeep = this.jeep.out && this.jeep.toward([x, actor.pos[1], z]);
+      if (jeep && jeep.far < 0.5) return 'jeep';
       const stones = [...this.rocks.near(0, x, z, 6), ...this.rocks.near(1, x, z, 1), ...this.rocks.placed];
       return stones.some(s => near(s, s.r * 0.95)) ? 'rock' : null;
     }
@@ -312,19 +338,23 @@
 
     /**
      * Move o pano das bandeiras acordadas. As que alguém tem na mão andam em todo quadro; as outras, se forem muitas,
-     * se revezam, com o tempo acumulado de cada uma.
+     * se revezam, com o tempo acumulado de cada uma. Longe de `near` ninguém vê o pano mexer, e ele não gasta conta.
      */
     waveFlags(dt, gravity, near) {
-      const waving = [];
+      const waving = [], ground = (x, z) => this.surface.height(x, z);
       for (const f of this.flags) {
-        const handled = f.held || f.tug || f.glide || !f.done;
-        if (!handled && !f.asleep) waving.push(f);
-        else if (handled && near && V.dist(f.pos, near) > STIFF) f.drag(dt, gravity);
-        else f.update(dt, gravity);
+        const handled = f.held || f.flight || f.tug || f.glide || !f.done, far = near && V.dist(f.pos, near) > STIFF;
+        if (handled && far) f.drag(dt, gravity, ground);
+        else if (handled || f.asleep) f.update(dt, gravity, ground);
+        else if (!far || !f.calm()) waving.push(f);
+        if (f.struck) {
+          this.fx.stab(f.struck, f.standing);
+          f.struck = null;
+        }
       }
       const turns = Math.ceil(waving.length / FLAGS_PER_FRAME);
       this.turn = (this.turn + 1) % Math.max(turns, 1);
-      waving.forEach((f, i) => { if (i % turns === this.turn) f.update(dt * turns, gravity); });
+      waving.forEach((f, i) => { if (i % turns === this.turn) f.update(dt * turns, gravity, ground); });
     }
 
     /**
@@ -355,7 +385,13 @@
       if (this.showAstronaut) list.push(this.astronaut.object);
       for (const r of this.rivals) if (r.out) list.push(r.astronaut.object);
       if (this.robot.state !== 'stowed' || this.ship.bay > 0) list.push(this.robot.object);
+      if (this.jeep.out) list.push(this.jeep.object);
       return list;
+    }
+
+    /** Quem está do lado de fora com o farol aceso, do mais perto de `p` para o mais longe. */
+    lit(p) {
+      return this.people.filter(who => who.lamp).sort((a, b) => V.dist(a.pos, p) - V.dist(b.pos, p));
     }
 
     /** Chamas de todas as naves. */

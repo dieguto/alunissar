@@ -49,6 +49,7 @@
   <section data-for="title">
     <h1>Alunissar</h1>
     <div class="contest"><div id="nations" role="radiogroup" aria-label="Quantas nações"></div><span id="count"></span></div>
+    <div class="contest" id="difficulty"><div id="levels" role="radiogroup" aria-label="Dificuldade"></div><span id="level-about"></span></div>
     <p class="lead" id="lead"></p>
     <nav>
       <button id="resume-save" hidden></button>
@@ -88,9 +89,13 @@
         <tr><th>Espaço no ar</th><td>mortal; W ou S diz o lado, e segurar gira mais rápido</td></tr>
         <tr><th>Espaço no chão</th><td>levantar de um tombo</td></tr>
         <tr><th>F</th><td>fincar, arrancar ou pegar bandeira</td></tr>
+        <tr><th>Clique ou X</th><td>empurrar</td></tr>
+        <tr><th>Botão direito ou Z</th><td>arremessar a bandeira que você leva; segure para ir mais longe</td></tr>
         <tr><th>B</th><td>trocar o desenho da bandeira</td></tr>
         <tr><th>R</th><td>controlar o Caramelo ou voltar</td></tr>
-        <tr><th>E</th><td>entrar e sair da nave</td></tr>
+        <tr><th>G</th><td>mandar o Caramelo guardar a base ou voltar</td></tr>
+        <tr><th>E</th><td>entrar e sair da nave ou do jipe; desvirar o jipe</td></tr>
+        <tr><th>No jipe</th><td>W e S aceleram e freiam, A e D viram, Espaço é o freio de mão</td></tr>
         <tr><th>C</th><td>acenar ou latir</td></tr>
       </table>
       <table>
@@ -141,6 +146,7 @@
 <script src="js/world/stars.js"></script>
 <script src="js/world/rocks.js"></script>
 <script src="js/world/surface.js"></script>
+<script src="js/world/eclipse.js"></script>
 <script src="js/render/chunks.js"></script>
 <script src="js/render/ground.js"></script>
 <script src="js/render/objects.js"></script>
@@ -151,6 +157,7 @@
 <script src="js/render/tracks.js"></script>
 <script src="js/render/dust.js"></script>
 <script src="js/render/plume.js"></script>
+<script src="js/render/flares.js"></script>
 <script src="js/actors/flag-designs.js"></script>
 <script src="js/actors/nations.js"></script>
 <script src="js/actors/foot.js"></script>
@@ -158,7 +165,12 @@
 <script src="js/actors/lander-model.js"></script>
 <script src="js/actors/astronaut-model.js"></script>
 <script src="js/actors/flip.js"></script>
+<script src="js/actors/rigid.js"></script>
 <script src="js/actors/tumble.js"></script>
+<script src="js/actors/rover.js"></script>
+<script src="js/actors/rover-model.js"></script>
+<script src="js/actors/ride.js"></script>
+<script src="js/actors/jeep.js"></script>
 <script src="js/actors/astronaut-stunts.js"></script>
 <script src="js/actors/robot-model.js"></script>
 <script src="js/actors/probe-model.js"></script>
@@ -166,6 +178,8 @@
 <script src="js/render/flags.js"></script>
 <script src="js/actors/lander.js"></script>
 <script src="js/actors/ship.js"></script>
+<script src="js/actors/push.js"></script>
+<script src="js/actors/toss.js"></script>
 <script src="js/actors/crew.js"></script>
 <script src="js/game/strings.js"></script>
 <script src="js/game/mission.js"></script>
@@ -179,7 +193,11 @@
 <script src="js/game/match.js"></script>
 <script src="js/game/chore.js"></script>
 <script src="js/game/steer.js"></script>
+<script src="js/game/drive.js"></script>
 <script src="js/game/party.js"></script>
+<script src="js/game/guard.js"></script>
+<script src="js/game/garage.js"></script>
+<script src="js/game/chauffeur.js"></script>
 <script src="js/game/rival.js"></script>
 <script src="js/game/arena.js"></script>
 <script src="js/game/solo.js"></script>

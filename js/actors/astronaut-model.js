@@ -58,6 +58,13 @@
   const LEAN = { idle: 3, walk: 8, lope: 9, crouch: 24 };
   // quanto da inclinação de equilíbrio (atan de aceleração sobre gravidade) o tronco mostra, e os limites (rad)
   const TILT = { share: 0.72, ahead: 0.5, back: -0.36, side: 0.36 };
+  // empurrão: quanto o tronco se inclina (rad) e o quadril avança (m) com os braços esticados, e o punho dobrado para
+  // trás · stoop: o que se inclina a mais para alcançar o robô
+  const PRESS = { lean: 0.34, stoop: 0.45, hips: 0.16, wrist: 68 * DEG };
+  // arremesso: rad que o tronco gira para armar o braço e, com a mão já vazia, para acompanhar; rad que ele vai para trás e
+  // para a frente; m que o mastro passa por fora do ombro ao sair das costas ou chegar a elas
+  const HURL = { wind: -0.55, follow: 0.45, back: -0.1, bow: 0.36, wide: 0.26 };
+  const JOLT = { lean: 0.42, time: 0.35 }; // rad que o peito leva num tranco, e a fração do gesto em que ele volta
   const HEEL_IN = 0.42; // m que o pé pousa fora do prumo para cada g de aceleração
   const SPRING = { k: 58, c: 8.5 }; // molas dos braços
 
@@ -506,6 +513,9 @@
       this.arms = SIDES.map(() => ARMS.idle.map(a => new Spring(a * DEG)));
       this.clock = 0;
       this.slip = 0;
+      /** 0: o mastro está nas costas · 1: na mão direita, em `spear` { at, q }, relativo ao corpo. */
+      this.draw = 0;
+      this.spear = null;
       this.smooth = {
         lean: LEAN.idle * DEG,
         roll: 0,
@@ -532,7 +542,7 @@
       this.fresh = true;
       this.kind = 'free';
       this.limbs = this.guide = this.memory = null;
-      this.slip = 0;
+      this.slip = this.draw = 0;
       this.settle.drop();
       return this;
     }
@@ -546,13 +556,17 @@
      * rise?: LUA.Rise}} s estado do Walker, para onde a cabeça olha (relativo ao corpo), o mortal, a queda ou o
      * levantar, se houver, e a ação em curso:
      * { type: 'plant' | 'lift', t, grips: [esquerda, direita] } · { type: 'climb', feet: [e, d], hands: [e, d] } ·
-     * { type: 'wave' | 'use' | 'shove' | 'cheer' | 'balance', t }
+     * { type: 'push', t, out, low, grips } (out: 0 a 1, quanto os braços já esticaram · low: 1 contra o robô) ·
+     * { type: 'toss', t, whip, after, armed, hand, q, grips } (whip: 0 a 1, o braço indo para a frente · after: 0 a 1, o
+     * corpo indo atrás dele · armed: a bandeira ainda está na mão `hand`, com a rotação `q`) · { type: 'balance', t, jolt } (jolt: de -1, tranco pela frente, a 1, pelas
+     * costas) · { type: 'wave' | 'use' | 'shove' | 'cheer', t }
      * @returns {Array<{side: number, pos: number[], yaw: number, strength: number}>} passos dados neste quadro
      */
     update(dt, s) {
       const steps = [], kind = LUA.Stunts.kind(s), was = this.kind;
       this.clock += dt;
       this.slip = damp(this.slip, kind === 'flip' ? MOUNT.slip : 0, 9, dt);
+      this.wield(dt, s);
       if (kind !== was) {
         this.kind = kind;
         if (kind === 'free') this.memory = null;
@@ -571,6 +585,15 @@
       return steps;
     }
 
+    /** O mastro sai das costas para a mão de quem mira, e volta se ele desiste. */
+    wield(dt, { action, pos, yaw }) {
+      const armed = !!action && action.type === 'toss' && action.armed;
+      this.draw = damp(this.draw, armed ? 1 : 0, 13, dt);
+      if (!armed) return;
+      const back = Q.y(-yaw);
+      this.spear = { at: Q.rotate(back, V.sub(action.hand, pos)), q: Q.mul(back, action.q) };
+    }
+
     /** De pé: parado, andando, correndo ou no ar. @returns {{p: number[], q: number[]}} raiz do corpo no mundo */
     stand(dt, s, steps) {
       const w = this.smooth;
@@ -580,7 +603,7 @@
       const speed = Math.hypot(s.vel[0], s.vel[2]);
       const action = s.action || null;
       const climbing = !!action && action.type === 'climb';
-      const body = { ...s, turn, ahead, right, speed };
+      const body = { ...s, turn, ahead, right, speed, press: action && action.type === 'push' ? action.out : 0 };
       if (this.fresh) {
         this.feet.forEach((f, i) => {
           const n = this.neutral(body, i);
@@ -720,7 +743,7 @@
       w.twist = damp(w.twist, sway * 0.1, 14, dt);
       this.hipQ = Q.mul(b.turn, Q.euler(w.twist, -w.lean * 0.45, w.roll * 0.6));
       // a inclinação leva o tronco para a frente; o quadril recua um pouco para o peso continuar sobre os pés
-      const offset = [sway * 0.028, breath, 0.05 * Math.sin(w.lean) + 0.1 * b.crouch];
+      const offset = [sway * 0.028, breath, 0.05 * Math.sin(w.lean) + 0.1 * b.crouch - PRESS.hips * b.press];
       const want = 0.965 - 0.03 * w.move - 0.3 * b.crouch * (b.grounded ? 1 : 0.35);
       // o mais alto que o quadril pode ficar com as botas onde estão; a que vem descendo vai contando aos poucos
       let limit = 9;
@@ -796,8 +819,8 @@
       const look = b.look || { yaw: 0, pitch: 0 };
       const effort = b.effort || 0;
       const breath = Math.sin(this.clock * lerp(1.5, 3.2, effort)) * lerp(0.008, 0.02, effort);
-      const push = b.action && b.action.type === 'plant' ? this.pushing(b.action.t) : 0;
-      const spine = Q.euler(-w.twist * 1.8, -w.lean * 0.6 - breath - push * 0.34, -w.roll * 0.5);
+      const bow = b.press * (PRESS.lean + PRESS.stoop * (b.press && b.action.low)) + this.bowing(b.action);
+      const spine = Q.euler(-w.twist * 1.8 + this.coil(b.action), -w.lean * 0.6 - breath - bow, -w.roll * 0.5);
       this.chestQ = Q.mul(this.hipQ, spine);
       this.chestP = V.add(this.hipP, Q.rotate(this.hipQ, V.sub(CHEST, HIPS)));
       w.look[0] = damp(w.look[0], clamp(look.yaw, -1.2, 1.2), 12, dt);
@@ -806,6 +829,22 @@
       this.rig.rot('chest', spine).rot(
         'head', Q.mul(Q.slerp(Q.id(), steady, climbing ? 0.3 : 0.8), Q.euler(w.look[0], w.look[1]))
       );
+    }
+
+    /** Quanto o tronco gira no arremesso (rad): o ombro direito vai para trás e depois passa à frente. */
+    coil(action) {
+      if (!action || action.type !== 'toss') return 0;
+      return (HURL.wind * this.draw * (1 - action.whip) + HURL.follow * action.after) * (1 - smooth(0.6, 1, action.t));
+    }
+
+    /** Quanto o gesto dobra o tronco para a frente (rad): o esforço no mastro, ou o tranco de um empurrão. */
+    bowing(action) {
+      if (!action) return 0;
+      if (action.type === 'toss') return lerp(HURL.back * this.draw, HURL.bow, action.whip) * (1 - smooth(0.5, 1, action.t));
+      if (action.type === 'plant') return 0.34 * this.pushing(action.t);
+      if (action.type !== 'balance' || !action.jolt) return 0;
+      const k = action.t / JOLT.time;
+      return k < 1 ? JOLT.lean * action.jolt * Math.sin(Math.PI * k) * (1 - k * 0.5) : 0;
     }
 
     /** Três empurrões para enterrar o mastro, de 0 a 1. */
@@ -822,9 +861,15 @@
       const grip = type === 'plant' ? smooth(0, 0.1, action.t) * (1 - smooth(0.88, 1, action.t))
         : type === 'lift' ? smooth(0, 0.3, action.t) * (1 - smooth(0.5, 0.7, action.t))
           : type === 'climb' ? 1
-            : 0;
-      w.grip = damp(w.grip, grip, type === 'plant' ? 20 : 10, dt);
+            : type === 'push' ? smooth(0, 0.08, action.t) * (1 - smooth(0.8, 1, action.t))
+              : type === 'toss' ? 1 - smooth(0.4, 0.9, action.t)
+                : 0;
+      w.grip = damp(w.grip, grip, type === 'push' ? 45 : type === 'plant' || type === 'toss' ? 20 : 10, dt);
       if (grip > 0) this.held = action.grips || action.hands;
+      // enquanto o mastro sai das costas, a mão vai buscá-lo onde ele estiver
+      if (type === 'toss' && action.armed && this.hilt) {
+        this.held = [this.held[0], V.lerp(V.add(b.pos, Q.rotate(b.turn, this.hilt)), action.hand, smooth(0.6, 1, this.draw))];
+      }
       SIDES.forEach((s, i) => {
         const n = NAME[i];
         const pose = [0, 1, 2].map(k => {
@@ -865,14 +910,32 @@
         }
         this.rig.rot('arm' + n, Q.mul(Q.conj(this.chestQ), up))
           .rot('fore' + n, Q.mul(Q.conj(up), low))
-          .rot('hand' + n, Q.id());
+          .rot('hand' + n, b.press ? this.palmOut(low, b, s) : Q.id());
       });
     }
 
-    /** Encaixe da bandeira nas costas, no mundo. */
+    /** A mão espalmada contra o corpo do outro: dedos para cima e a palma para a frente. @param {number[]} low antebraço */
+    palmOut(low, b, s) {
+      const flat = Q.mul(b.turn, Q.mul(Q.x(90 * DEG + PRESS.wrist), Q.y(-s * 90 * DEG)));
+      return Q.slerp(Q.id(), Q.mul(Q.conj(low), flat), smooth(0.1, 0.7, b.press));
+    }
+
+    /**
+     * Encaixe da bandeira que o corpo leva, no mundo: nas costas, na mão de quem mira ou no caminho entre as duas, que
+     * passa por fora do ombro.
+     */
     mount() {
-      const q = Q.mul(this.rig.turn('chest'), MOUNT.turn);
-      return LUA.Flag.mount(V.sub(this.rig.point('chest', MOUNT.at), Q.rotate(q, [0, this.slip, 0])), q);
+      const back = Q.mul(this.rig.turn('chest'), MOUNT.turn);
+      const mount = LUA.Flag.mount(V.sub(this.rig.point('chest', MOUNT.at), Q.rotate(back, [0, this.slip, 0])), back);
+      const k = smooth(0, 1, this.draw), grip = [0, LUA.Toss ? LUA.Toss.MIDDLE : 0, 0];
+      const { p, q: turn } = this.root, middle = V.add(mount.pos, Q.rotate(back, grip));
+      this.hilt = Q.rotate(Q.conj(turn), V.sub(middle, p));
+      mount.side = Q.rotate(turn, [HURL.wide * 1.7, 0, 0]);
+      if (k < 1e-3 || !this.spear) return mount;
+      const q = Q.slerp(back, Q.mul(turn, this.spear.q), k), wide = [HURL.wide * Math.sin(Math.PI * k), 0, 0];
+      const hand = V.add(V.lerp(middle, V.add(p, Q.rotate(turn, this.spear.at)), k), Q.rotate(turn, wide));
+      this.hilt = Q.rotate(Q.conj(turn), V.sub(hand, p));
+      return { pos: V.sub(hand, Q.rotate(q, grip)), q };
     }
 
     /** Centro da palma da mão i no mundo. */
@@ -885,6 +948,7 @@
   LUA.astronautSpec = () => {
     const T = LUA.tune;
     return {
+      mass: T.body_mass,
       walk: T.walk_speed,
       run: T.lope_speed,
       hop: T.lope_hop,

@@ -82,7 +82,7 @@ void main() {
   vec3 view = normalize(uCamZ.xyz);
   float toward = max(dot(view, uSun.xyz), 0.);
   vec3 lit = vKind.x > 1.5 ? vec3(.8, .88, 1.) * 1.6
-      : vec3(.172, .167, .158) * (uSun.w * vLight * (.42 + .9 * pow(toward, 6.)) + uFill.rgb * 2. + .02);
+      : vec3(.172, .167, .158) * (sunlight() * (vLight * (.42 + .9 * pow(toward, 6.))) + uFill.rgb * 2. + .02);
   outColor = vec4(encode(lit) * a, vKind.x > 1.5 ? 0. : a);
 }`;
 

@@ -96,6 +96,8 @@
         roar: this.drone([[41, 'sawtooth', 0.5], [43.3, 'sawtooth', 0.4]], this.touch, 130),
         jets: this.loop({ type: 'bandpass', freq: 1500, q: 0.8, bus: this.touch }),
         motor: this.drone([[90, 'sawtooth', 0.3], [181, 'triangle', 0.5], [270, 'sine', 0.2]], this.touch, 900),
+        whine: this.drone([[58, 'sawtooth', 0.22], [116.6, 'triangle', 0.5], [233.5, 'sine', 0.3]], this.touch, 700),
+        rumble: this.loop({ type: 'lowpass', freq: 130, q: 0.6, bus: this.touch }),
         cabin: this.loop({ type: 'lowpass', freq: 520, q: 0.3, bus: this.suit }),
         cold: this.loop({ type: 'highpass', freq: 3800, q: 0.4, bus: this.suit }),
       };
@@ -266,8 +268,8 @@
      * Ajusta os sons contínuos ao momento.
      * @param {number} dt
      * @param {{mode: 'title'|'flight'|'walk'|'robot', throttle?: number, rcs?: number, alarm?: number, effort?:
-     * number, cold?: number, robotSpeed?: number, near?: number}} s
-     *   near: 0 a 1, quão perto do ouvido está o robô · alarm: 0 nada, 1 atenção, 2 perigo
+     * number, cold?: number, robotSpeed?: number, near?: number, jeep?: {speed: number, gas: number, near: number}|null}} s
+     *   near: 0 a 1, quão perto do ouvido está o robô ou o jipe · alarm: 0 nada, 1 atenção, 2 perigo
      */
     update(dt, s) {
       if (!this.ctx) return;
@@ -292,9 +294,20 @@
       set(L.motor.gain, near * (0.012 + 0.05 * sat(v / 5)) * (v > 0.05 || robot ? 1 : 0), 0.08);
       set(L.motor.freq, 420 + 260 * v);
       for (const o of L.motor.osc) set(o.freq, o.hz * (1 + 0.32 * v), 0.07);
+      this.drive(set, s.jeep || { speed: 0, gas: 0, near: 0 });
       if (walk) this.breathe(now, s.effort || 0);
       if (s.alarm) this.alarm(dt, s.alarm); else this.beat = 0;
       this.music(now, s);
+    }
+
+    /** O jipe: quatro motores elétricos que sobem de tom com a velocidade, e a malha das rodas raspando no chão. */
+    drive(set, { speed, gas, near }) {
+      const { whine, rumble } = this.loops, pace = sat(speed / 11);
+      set(whine.gain, near * (0.018 + 0.05 * pace + 0.03 * Math.abs(gas)), 0.1);
+      set(whine.freq, 340 + 90 * speed);
+      for (const o of whine.osc) set(o.freq, o.hz * (1 + 0.24 * speed), 0.07);
+      set(rumble.gain, near * 0.5 * pace, 0.12);
+      set(rumble.freq, 90 + 16 * speed);
     }
 
     breathe(now, effort) {
@@ -467,9 +480,14 @@
     },
     warning: a => run(a, [69, 68, 69, 68], 0.16, { type: 'square', dur: 0.15, gain: 0.028 }),
     point: a => run(a, [62, 69, 74, 78], 0.08, { dur: 1.2, gain: 0.06, attack: 0.01 }),
-    tag: a => { // o tranco de um corpo no outro
-      a.tone({ freq: 118, to: 42, dur: 0.2, gain: 0.7, bus: a.touch });
-      a.burst({ freq: 800, to: 120, dur: 0.16, gain: 0.7 });
+    tag: (a, { strength: s }) => { // o tranco de um corpo no outro
+      a.tone({ freq: 118, to: 42, dur: 0.2, gain: 1.4 * s, bus: a.touch });
+      a.burst({ freq: 800, to: 120, dur: 0.16, gain: 1.4 * s });
+    },
+    eclipse: a => { // um acorde grave que cresce e some
+      [38, 45, 50, 53].forEach((m, i) => a.tone({
+        freq: NOTE(m), to: NOTE(m) * 0.994, type: 'triangle', dur: 6.5, gain: 0.06, attack: 2.2, wait: i * 0.35,
+      }));
     },
     defeat: a => {
       [[57, 60, 64], [55, 58, 62], [50, 53, 57, 62]].forEach((chord, i) => {

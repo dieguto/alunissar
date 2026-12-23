@@ -129,7 +129,7 @@ void main() {
   float side = dot(normalize(vNormal), l) * (gl_FrontFacing ? 1. : -1.);
   float sun = nl > 0. ? objectShadow(vRel + normalize(vNormal) * (gl_FrontFacing ? .018 : -.018))
       * reliefLight(xz, max(up, 0.), texture(uMacroG, macroUv(xz)), .03) * smoothstep(-.02, .06, side) : 0.;
-  float light = uSun.w * SUN_ON_THINGS * sun;
+  vec3 light = sunlight() * (SUN_ON_THINGS * sun);
   vec3 f0 = mix(vec3(.04), albedo, metal), diffuse = albedo * (1. - metal);
   vec3 fresnel = f0 + (max(vec3(1. - rough), f0) - f0) * pow(1. - nv, 5.);
   vec3 bounce = uGroundLight * (.5 - .5 * n.y) + uFill.rgb * 2. * (.5 + .5 * n.y);
@@ -188,13 +188,13 @@ void main() { gl_Position = vec4((uShadowMat[uCascade] * vec4(skin(aPos), 1.)).x
       for (const o of scene.objects) {
         const at = center(o), [x, , z] = at;
         if (!this.renderer.inView(scene, at, o.size || SIZE)) continue;
-        const g = this.groundLight(x, z, scene.sun.power);
+        const g = this.groundLight(x, z, scene.sun.power), [red, green, blue] = scene.sun.color;
         gl.uniformMatrix4fv(p.u.uBones, false, o.rig.palette(scene.camera.eye));
         gl.uniform4f(
           p.u.uBase, o.ground === undefined ? terrain.height(x, z) : o.ground, o.dust || 0, o.dustTop || 1,
           o.glow === undefined ? 1 : o.glow
         );
-        gl.uniform3f(p.u.uGroundLight, g, g * 0.975, g * 0.93);
+        gl.uniform3f(p.u.uGroundLight, g * red, g * green * 0.975, g * blue * 0.93);
         gl.uniform1i(p.u.uSkip, o.skip || 0);
         gl.uniform1f(p.u.uVeil, o.veil || 0);
         gl.uniform1i(p.u.uTeam, o.team ? 1 : 0);

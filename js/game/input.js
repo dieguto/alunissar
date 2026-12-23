@@ -1,7 +1,8 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Teclado, mouse e controle viram um só estado: teclas apertadas, teclas recém-apertadas, quanto olhar para
 // o lado e quanto de zoom. As teclas são lidas pela posição física (event.code), então WASD vale em qualquer
-// layout. Ctrl fica de fora de propósito: Ctrl+W fecha a aba.
+// layout. Ctrl fica de fora de propósito: Ctrl+W fecha a aba. Com o mouse preso, os botões dele são as teclas Mouse0
+// (esquerdo) e Mouse2 (direito).
 'use strict';
 
 (function () {
@@ -11,14 +12,14 @@
   const HELD_BY_BROWSER = new Set([
     'Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote', 'Backspace',
   ]);
-  /** Botões do controle padrão -> teclas. */
+  /** Botões de ombro, esquerdo e direito, em cada modo de jogo. */
+  const SHOULDERS = { flight: ['KeyQ', 'KeyE'], walk: ['KeyX', 'KeyZ'] };
+  /** Os outros botões do controle padrão -> teclas. */
   const PAD = {
     0: 'Space',
     1: 'ShiftLeft',
     2: 'KeyE',
     3: 'KeyF',
-    4: 'KeyQ',
-    5: 'KeyE',
     6: 'ShiftLeft',
     7: 'Space',
     8: 'KeyP',
@@ -43,6 +44,8 @@
       this.turn = [0, 0];
       this.wheel = 0;
       this.dragging = false;
+      /** Modo de jogo, para os botões de ombro do controle. */
+      this.scheme = 'flight';
       /** Só com o jogo rolando a página captura mouse e teclas; nos menus o navegador funciona normalmente. */
       this.playing = false;
       this.onPause = () => { };
@@ -73,9 +76,17 @@
       this.view.addEventListener('mousedown', e => {
         if (!this.playing) return;
         this.dragging = true;
-        if (e.button === 0) this.capture();
+        if (!this.locked) { // o clique que prende o mouse não vale como tecla
+          if (e.button === 0) this.capture();
+          return;
+        }
+        this.held.add('Mouse' + e.button);
+        this.fresh.add('Mouse' + e.button);
       });
-      addEventListener('mouseup', () => { this.dragging = false; });
+      addEventListener('mouseup', e => {
+        this.dragging = false;
+        this.held.delete('Mouse' + e.button);
+      });
       addEventListener('mousemove', e => {
         if (!this.playing || !(this.locked || this.dragging)) return;
         // o Windows às vezes manda um salto falso
@@ -136,13 +147,13 @@
     poll() {
       const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
       const pad = pads.find(p => p && p.connected && p.mapping === 'standard');
-      const now = new Set();
+      const now = new Set(), [left, right] = SHOULDERS[this.scheme], map = { ...PAD, 4: left, 5: right };
       this.padAxes = pad ? [0, 1, 2, 3].map(i => {
         const v = pad.axes[i] || 0, a = Math.abs(v);
         return a < DEAD ? 0 : Math.sign(v) * (a - DEAD) / (1 - DEAD);
       }) : [0, 0, 0, 0];
       if (pad) pad.buttons.forEach((b, i) => {
-        if (b.pressed && PAD[i]) now.add(PAD[i]);
+        if (b.pressed && map[i]) now.add(map[i]);
       });
       for (const code of now) {
         if (!this.padHeld.has(code)) {

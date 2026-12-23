@@ -48,8 +48,9 @@ void main() {
   float up = max(vRel.y + uEye.y - uBase.y, 0.);
   bool cloth = vUvMat.z < .5;
   if (cloth && dot(n, v) < 0.) n = -n;
-  float sun = uSun.w * .25 * objectShadow(vRel + n * .02) * reliefLight(xz, up, texture(uMacroG, macroUv(xz)), .03);
-  vec3 ground = uBase.x * vec3(1., .975, .93), color;
+  vec3 sun = sunlight()
+      * (.25 * objectShadow(vRel + n * .02) * reliefLight(xz, up, texture(uMacroG, macroUv(xz)), .03));
+  vec3 ground = uBase.x * uSunColor.rgb * vec3(1., .975, .93), color;
   if (cloth) {
     vec2 uv = vUvMat.xy, e = vec2(.004, 0);
     vec3 tx = normalize(dFdx(vLocal) + 1e-6), tangent = normalize(cross(vec3(0, 1, 0), n) + 1e-5),
@@ -60,7 +61,7 @@ void main() {
     float nl = dot(n, l);
     if (min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y)) < .008) c *= .82; // bainha
     // a luz que atravessa vem do outro lado do pano: a sombra dele mesmo não conta
-    float back = uSun.w * .25 * reliefLight(xz, up, texture(uMacroG, macroUv(xz)), .03);
+    vec3 back = sunlight() * (.25 * reliefLight(xz, up, texture(uMacroG, macroUv(xz)), .03));
     color = c * (sun * max(nl, 0.) + ground * (.6 - .4 * n.y) + uFill.rgb * 2. + lamps(vRel, n, v, 0.) * .25)
         + c * c * back * max(-nl, 0.) * .85;
   } else {

@@ -87,17 +87,21 @@ void main() {
   float lit = reliefLight(xz, 0., big, .02 + dist * uCamY.w * 2.) * objectShadow(vRel + vec3(0, .02, 0));
   // o grão tem penumbra própria: sem degrau
   float facing = dot(n, uSun.xyz), mu0 = .5 * (facing + sqrt(facing * facing + .0016));
-  vec3 color = albedo * (uSun.w * lit * regolith(mu0, max(dot(n, v), 0.), dot(uSun.xyz, v))
+  vec3 color = albedo * (sunlight() * (lit * regolith(mu0, max(dot(n, v), 0.), dot(uSun.xyz, v)))
       + uFill.rgb * (.6 + .4 * n.y) + lamps(vRel, n, v, 1.));
   for (int i = 0; i < uMarks; i++) {
     vec2 off = xz - uMark[i].xy;
     float d = length(off), size = uMark[i].z, w = max(fwidth(d) * 1.1, size * .012);
-    float ink = smoothstep(w * 1.6, w * .6, abs(d - size));
+    // o traço tem pelo menos um pixel. Na crista de um morro distante um pixel cobre dezenas de metros: ali não há traço
+    float ink = smoothstep(w * 1.6, w * .6, abs(d - size)) * smoothstep(size * 4., size * 1.5, w);
     // tipos pares, menos o 0: aro tracejado que gira · 1 e 2: miolo fraco · 3 e 4: só um brilho rente ao aro
-    float kind = uMark[i].w;
+    float kind = floor(uMark[i].w), left = uMark[i].w - kind;
     if (kind > 1. && mod(kind, 2.) < .5) ink *= smoothstep(-.1, .1, sin(atan(off.y, off.x) * 12. + uEye.w * 1.5));
     if (kind > 2.5) ink = max(ink, .26 * smoothstep(size - 2.2, size, d) * step(d, size));
     else if (kind > .5) ink = max(ink, .16 * smoothstep(size, size * .2, d));
+    // a parte quebrada do tipo é o relógio da base trancada: um segundo aro, grosso, que se desfaz a partir do norte
+    float turn = atan(off.x, off.y) / 6.28319 + .5;
+    if (left > 0.) ink = max(ink, smoothstep(.32, .22, abs(d - size + .62)) * step(turn, left));
     color = mix(color, uMarkColor[i].rgb, ink * uMarkColor[i].a);
   }
   outColor = vec4(encode(color), 1.);

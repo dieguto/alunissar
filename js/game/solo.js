@@ -5,13 +5,19 @@
 // avisam; quem sabe a regra responde. Os dois atendem pelos mesmos nomes:
 //   calm            sem pressa: a base conversa à toa e dá para voltar à nave
 //   drop            { height, distance }: de onde a descida começa
-//   hints           dicas de tecla no chão, { astronaut, robot }
+//   hints           dicas de tecla no chão, { astronaut, robot, driver }
 //   opening(auto)   a descida começou
 //   landed(touch)   a nave pousou inteira: { down, slide, fuel, off, far, grade }
 //   onFoot(landed)  quem joga está de pé no chão; landed: acabou de descer a escada
 //   wreck(why)      { title, text } do cartão de quem quebrou a nave
 //   job(me)         o que a tecla F faz agora: { chore }, { why } com uma chave de LUA.text.deny, ou null
+//   ride(me)        o que a tecla E faz agora, longe da nave: { chore }, { why } ou null, se já fez ou não há o que fazer
 //   designs()       desenhos que a tecla B oferece
+//   targets()       corpos que um empurrão pega
+//   eclipse         o LUA.Eclipse desta partida, ou null se não vai ter
+//   duty            o que o Caramelo está fazendo, uma chave de LUA.text.dog
+//   station()       a tecla G: manda ele guardar a base ou voltar, e devolve o que impede · heel(dt, dono): o que ele faz
+//                   enquanto ninguém o controla
 //   happened(e)     evento do corpo do astronauta · planted(flag): uma bandeira ficou de pé
 //   visit(me) · prompts(me) · marks(at) · signs() · board(hud)
 //   update(dt)      depois de quem joga, antes do mundo
@@ -34,6 +40,15 @@
     }
 
     get drop() { return { height: LUA.tune.start_height, distance: LUA.tune.start_distance }; }
+    get eclipse() { return null; }
+
+    // ---- Caramelo: sem adversário não há o que guardar
+    get duty() { return 'heel'; }
+    station() { return 'calm'; }
+    heel(dt, owner) { return { target: owner.pos }; }
+
+    // ---- jipe: só na partida
+    ride() { return null; }
 
     // ---- nave
     opening(auto) {
@@ -154,7 +169,19 @@
 
     board(hud) { hud.checklist(this.game.mission.sites); }
 
-    update() { if (this.game.world.knocked.length) this.game.radio.say('knocked', { once: true }); }
+    /** Sozinho, o único que dá para empurrar é o Caramelo. */
+    targets() {
+      const { robot } = this.game.world;
+      return robot.out && !robot.daze ? [robot] : [];
+    }
+
+    update() {
+      const { world, radio } = this.game, { astronaut, robot, fx } = world;
+      if (world.knocked.length) radio.say('knocked', { once: true });
+      if (!astronaut.pushing || !this.targets().some(b => LUA.push.reaches(astronaut, b))) return;
+      LUA.push.strike(astronaut, robot);
+      fx.shove(robot.pos, astronaut.pos, false);
+    }
   }
 
   LUA.Solo = Solo;

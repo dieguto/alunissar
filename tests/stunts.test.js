@@ -6,8 +6,9 @@ const test = require('node:test'), assert = require('node:assert');
 const load = require('./load.js');
 const LUA = load(
   'js/world/terrain.js', 'js/world/surface.js', 'js/actors/flag-designs.js', 'js/actors/walker.js', 'js/actors/foot.js',
-  'js/actors/lander-model.js', 'js/actors/astronaut-model.js', 'js/actors/flip.js', 'js/actors/tumble.js',
-  'js/actors/astronaut-stunts.js', 'js/actors/robot-model.js', 'js/actors/flag.js', 'js/actors/crew.js'
+  'js/actors/lander-model.js', 'js/actors/astronaut-model.js', 'js/actors/flip.js', 'js/actors/rigid.js', 'js/actors/tumble.js',
+  'js/actors/astronaut-stunts.js', 'js/actors/robot-model.js', 'js/actors/flag.js', 'js/actors/push.js',
+  'js/actors/crew.js'
 );
 const V = LUA.v3, Q = LUA.quat, T = LUA.tune, DT = 1 / 60, G = T.gravity, DEG = Math.PI / 180;
 const FLAT = { height: () => 0, normal: () => [0, 1, 0], onRamp: () => false };

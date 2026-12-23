@@ -11,6 +11,8 @@
   // meias medidas de cada mapa de sombra, no plano de frente para o Sol: largura e altura em metros
   const CASCADES = [{ w: 12, h: 7 }, { w: 110, h: 26 }];
 
+  const PLAIN_SUN = { color: [1, 1, 1], seen: 1 }; // sem eclipse
+
   /** Direções fixas do céu, a partir dos ajustes. */
   LUA.skyDirections = function (tune) {
     const e = tune.sun_elevation * DEG, el = tune.earth_elevation * DEG, az = tune.earth_azimuth * DEG;
@@ -30,7 +32,7 @@
       this.scale = 1;
       this.samples = 4;
       this.terrain = terrain;
-      this.frame = G.block(gl, 112);
+      this.frame = G.block(gl, 116);
       this.sky = LUA.skyDirections(LUA.tune);
       this.maps = CASCADES.map(() => G.shadow(gl, SHADOW_SIZE));
       const s = this.sky.sun, x = V.norm(V.cross([0, 1, 0], s));
@@ -103,7 +105,7 @@
       put(56, V.mul(cam.up, tan), 2 * tan / this.canvas.height);
       put(60, cam.fwd, 0);
       put(64, sky.sun, scene.sun.power);
-      put(68, sky.earth, sky.earthRadius);
+      put(68, scene.earth || sky.earth, sky.earthRadius);
       put(72, scene.fill, this.terrain.sunSlope);
       for (let i = 0; i < 3; i++) {
         const l = scene.lamps && scene.lamps[i];
@@ -111,17 +113,19 @@
         put(88 + i * 4, l && l.dir ? l.dir : [0, -1, 0], l && l.dir ? l.cos : -2);
         put(100 + i * 4, l ? l.color : [0, 0, 0], l && l.soft || 0.25);
       }
+      put(112, scene.sun.color, scene.sun.seen);
       this.frame.upload();
     }
 
     /**
      * Desenha um quadro.
-     * @param {object} scene time (s) · camera {eye, right, up, fwd, fov, near} · focus: centro das sombras e das
-     *   pegadas · sun {power} · fill: luz ambiente · objects, flags, jets, marks: o que desenhar · lamps: até três
-     *   {pos, dir, cos, reach, soft, color} · look: ajustes de LUA.Post
+     * @param {object} what time (s) · camera {eye, right, up, fwd, fov, near} · focus: centro das sombras e das
+     *   pegadas · sun {power, color, seen: parte do disco que aparece} · earth: direção da Terra, se saiu do lugar ·
+     *   stars: vezes o brilho das estrelas · fill: luz ambiente · objects, flags, jets, marks, flares: o que desenhar ·
+     *   lamps: até três {pos, dir, cos, reach, soft, color} · look: ajustes de LUA.Post
      */
-    draw(scene) {
-      const { gl, layers } = this;
+    draw(what) {
+      const { gl, layers } = this, scene = { ...what, sun: { ...PLAIN_SUN, ...what.sun } };
       const each = (method, ...args) => {
         for (const l of layers) if (l[method]) l[method](scene, ...args);
       };

@@ -185,3 +185,27 @@ test('mortal com ela nas costas: nem no pulo mais curto a ponta do mastro entra 
   assert.strictEqual(flips, 6);
   assert.ok(deep < 0.02);
 });
+test('longe de quem joga o pano não gasta conta: aberta e quieta; perto ela balança, e a que cravou torta também', t => {
+  const world = stage(), { step } = LUA.Cloth.prototype, spent = new Map(), { nx, ny } = LUA.Flag.GRID;
+  t.after(() => LUA.Cloth.prototype.step = step);
+  LUA.Cloth.prototype.step = function (...a) {
+    spent.set(this, (spent.get(this) || 0) + 1);
+    step.apply(this, a);
+  };
+  const plant = (far, o) => {
+    const x = SPOT[0] + far, pos = [x, world.terrain.height(x, SPOT[1]), SPOT[1]];
+    const flag = new LUA.Flag({ pos, yaw: 0.4, design: 1, seed: 6, ...o });
+    world.flags.push(flag);
+    return flag;
+  };
+  for (const design of [0, 1]) LUA.Flag.fold(design);
+  spent.clear();
+  const near = plant(10), far = plant(120), crooked = plant(130, { standing: true });
+  crooked.lean = LUA.quat.euler(0.4, 0, 0);
+  for (let s = 0; s < 4; s += DT) world.waveFlags(DT, G, [SPOT[0], near.ground, SPOT[1]]);
+  assert.ok(spent.get(near.cloth) > 1000 && !near.asleep, 'a de perto parou');
+  assert.ok(spent.get(crooked.cloth) > 1000, 'a torta congelou fora do prumo');
+  assert.strictEqual(spent.size, 2, 'a de longe gastou conta');
+  const corner = V.sub(far.cloth.at(nx * ny - 1), far.onRod(far.rod));
+  assert.ok(far.asleep && corner[1] < -0.8 && Math.hypot(corner[0], corner[2]) < 0.3, 'não está aberta: ' + corner.map(v => v.toFixed(2)));
+});

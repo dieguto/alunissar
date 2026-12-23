@@ -1,7 +1,7 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// As poses de quem não está de pé: encolhido no mortal, largado na queda, rolando e se levantando. Aqui não há
-// física: flip.js e tumble.js dizem onde o corpo está; este arquivo põe quadril, peito, tornozelos e palmas no
-// lugar e a cinemática inversa dobra joelhos e cotovelos. Nenhuma mão ou bota passa para baixo do chão.
+// As poses de quem não está de pé: encolhido no mortal, largado na queda, rolando, se levantando e no banco do jipe.
+// Aqui não há física: flip.js, tumble.js e ride.js dizem onde o corpo está; este arquivo põe quadril, peito, tornozelos
+// e palmas no lugar e a cinemática inversa dobra joelhos e cotovelos. Nenhuma mão ou bota passa para baixo do chão.
 //
 // Cada pose é descrita por pontos: { hipP, hipQ, chestQ, headQ, ankles, point, palms, elbows, flat }.
 'use strict';
@@ -20,7 +20,7 @@
   const TWIST = 14; // 1/s: braço e perna giram em volta de si mesmos devagar, nunca de um quadro para outro
   const WHIP = 24; // rad/s: o mais depressa que cotovelo ou joelho dá a volta no próprio membro
   // tempo (s) para passar da pose anterior a cada uma destas
-  const SETTLE = { flip: 0.22, tumble: 0.16, roll: 0.3, rise: 0.2, free: 0.3 };
+  const SETTLE = { flip: 0.22, tumble: 0.16, roll: 0.3, rise: 0.2, ride: 0.2, free: 0.3 };
 
   const mix3 = (a, b, k) => V.lerp(a, b, k);
   /** Ponto do lado i a partir da medida do lado direito. */
@@ -345,11 +345,58 @@
     return { p: rise.feet, q: turn };
   }
 
+  // ---- no banco do jipe ------------------------------------------------------------------------------------------------
+  const SIT = { hip: 9 * DEG, chest: 5 * DEG }; // o quanto o corpo encosta para trás
+  const HOP = { hip: 0.3, foot: 0.62 };         // m que o quadril e as botas sobem para passar por cima do estribo
+  const REINS = [[0.25, 0.7], [0.5, 0.92]];     // em que parte do pulo a mão de fora acha a alça, e a de dentro o manche
+
+  /** Do chão ao lado do jipe até o banco, no espaço do jipe: primeiro chega à porta, depois entra. */
+  function hopIn(from, to, door, high, k) {
+    const x = lerp(from[0], to[0], smooth(0.2, 0.88, k)), z = lerp(from[2], door, smooth(0, 0.5, k));
+    return [x, lerp(from[1], to[1], smooth(0.1, 1, k)) + high * Math.sin(Math.PI * k), lerp(z, to[2], smooth(0.5, 1, k))];
+  }
+
+  function ridePose(body, dt, s) {
+    const { ride } = s, k = ride.t, { side, beside, lean: [pitch, roll] } = ride, { root } = ride;
+    const seat = LUA.RoverBody.seat(side), grips = ride.jeep.body.grips(side), sit = smooth(0.05, 0.95, k);
+    const standing = p => V.add(beside.p, Q.rotate(beside.q, p));
+    const hipP = hopIn(standing([0, HIPS[1] - 0.04, 0]), seat.hip, seat.hip[2], HOP.hip, k);
+    const hipQ = Q.slerp(beside.q, Q.mul(Q.z(roll * 0.3), Q.x(SIT.hip - pitch * 0.3)), sit);
+    const chestQ = Q.slerp(beside.q, Q.mul(Q.z(roll), Q.x(SIT.chest - pitch)), sit), chestP = V.add(hipP, Q.rotate(hipQ, V.sub(CHEST, HIPS)));
+    const ankles = SIDES.map((foot, i) => hopIn(standing([foot * LEG.x * 1.06, LEG.ankle, 0]), seat.ankles[i], 0.14, HOP.foot, k));
+    const palms = SIDES.map((hand, i) => {
+      const free = V.add(chestP, Q.rotate(chestQ, V.sub([hand * 0.43, 1.12, -0.36], CHEST)));
+      return mix3(free, grips[i], smooth(...REINS[hand === side ? 0 : 1], k));
+    });
+    const w = body.smooth, look = s.look || { yaw: 0, pitch: 0 };
+    w.look[0] = M.damp(w.look[0], clamp(look.yaw, -1.2, 1.2), 12, dt);
+    w.look[1] = M.damp(w.look[1], clamp(look.pitch, -0.8, 0.8), 12, dt);
+    write(body.rig, {
+      memory: body.memory, dt,
+      hipP, hipQ, chestQ, ankles, palms,
+      headQ: Q.mul(Q.slerp(chestQ, Q.slerp(beside.q, Q.id(), sit), 0.6), Q.euler(w.look[0], w.look[1])),
+      feet: SIDES.map(() => Q.slerp(beside.q, Q.id(), sit)),
+      flat: [sit, sit],
+      fingers: SIDES.map(hand => [-hand * 0.12, 0, -1]),
+      elbows: SIDES.map(hand => Q.rotate(chestQ, [hand * 0.75, -0.8, 0.35])),
+    });
+    // deixa os pés plantados para a animação de sempre continuar daqui, na hora de descer
+    const yaw = ride.jeep.rover.yaw;
+    body.feet.forEach((f, i) => {
+      const n = ride.jeep.rover.point(standing([LEG.x * SIDES[i] * 1.06, 0, 0]));
+      f.place(n[0], n[2], yaw - SIDES[i] * 0.1);
+      f.heel = 0;
+    });
+    body.takeoff = null;
+    Object.assign(w, { hip: HIPS[1] - 0.04, lean: 0, move: 0, lope: 0, roll: 0, twist: 0, grip: 0 });
+    return root;
+  }
+
   // ---- porta de entrada ------------------------------------------------------------------------------------------------
   LUA.Stunts = {
     SETTLE,
-    /** Em que situação o corpo está: free, flip, tumble, roll ou rise. */
-    kind: s => s.tumble ? 'tumble' : s.rise ? s.rise.rolling ? 'roll' : 'rise' : s.flip ? 'flip' : 'free',
+    /** Em que situação o corpo está: free, flip, tumble, roll, rise ou ride. */
+    kind: s => s.ride ? 'ride' : s.tumble ? 'tumble' : s.rise ? s.rise.rolling ? 'roll' : 'rise' : s.flip ? 'flip' : 'free',
 
     /**
      * Escreve a pose da situação atual no esqueleto.
@@ -360,6 +407,7 @@
       const lying = kind === 'tumble' || kind === 'roll';
       if (!lying) body.limbs = body.guide = null;
       body.memory = body.memory || {};
+      if (kind === 'ride') return ridePose(body, dt, s);
       if (kind === 'flip') return flipPose(body, dt, s);
       if (kind === 'rise') return risePose(body, dt, s);
       return sprawl(body, dt, kind === 'tumble' ? { p: s.tumble.p, q: s.tumble.q } : s.rise.root());

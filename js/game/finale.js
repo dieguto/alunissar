@@ -47,6 +47,9 @@
       this.wide = r;
       world.showAstronaut = me.out;
       if (l.crashed) l.settle(0, 0, 0); // a reserva chegou
+      arena.eclipse.end(); // a festa é de dia, com a Terra atrás
+      arena.garage.close(); // e a pé
+      for (const who of world.people) who.lamp = false;
       game.hud.show(true);
       game.hud.clear();
       const { reach } = this.frame();
@@ -74,7 +77,10 @@
         world.fx.engine(dt, l);
         l.events = [];
       }
-      if (world.showAstronaut) astronaut.update(dt, astronaut.fallen ? RISE : this.mine ? this.celebrate(dt) : LUA.still, g);
+      if (world.showAstronaut) {
+        const party = this.mine && !astronaut.ride; // quem ainda está descendo do jipe espera
+        astronaut.update(dt, astronaut.fallen ? RISE : party ? this.celebrate(dt) : LUA.still, g);
+      }
       astronaut.events = [];
       robot.live(dt, { target: astronaut.pos }, g);
       const { reach, aside } = this.frame(), { yaw } = game.camera;

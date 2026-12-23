@@ -18,8 +18,9 @@
   const SUN = [0.98, 0.2, 0];
 
   /**
-   * Cada roteiro: quando segura cada coisa, um empurrão, se houver, e a bandeira: 'front' de pé à frente, 'down' caída à
-   * frente, 'back' já nas costas. `acts` são ações num instante.
+   * Cada roteiro: quando segura cada coisa, um tranco, se houver, e a bandeira: 'front' de pé à frente, 'down' caída à
+   * frente, 'back' já nas costas. `acts` são ações num instante. foe: outro astronauta à frente, a `gap` metros e virado
+   * para `face` (rad), ou o Caramelo.
    */
   const SCRIPTS = {
     run: { walk: go(0, 5), run: true },
@@ -42,6 +43,14 @@
     lose: { flag: 'back', walk: go(0, 3), run: true, push: { at: 3, vel: [1.6, 0.6, -3], spin: [-2, 0.4, 0.6] }, up: 7 },
     push: { walk: go(0, 9), run: true, acts: [[2, man => man.shove()]] },
     cheer: { acts: [[0.2, man => man.cheer()]] },
+    face: { foe: { gap: 1.15, face: Math.PI }, acts: [[0.3, (man, flag, p, foe) => man.push(foe)]] },
+    behind: { foe: { gap: 1.15, face: 0 }, acts: [[0.3, (man, flag, p, foe) => man.push(foe)]] },
+    charge: { foe: { gap: 11, face: Math.PI }, walk: go(0, 9), run: true, acts: [[3.12, (man, flag, p, foe) => man.push(foe)]] },
+    dog: { foe: { gap: 1.05, face: 0, dog: true }, acts: [[0.3, (man, flag, p, foe) => man.push(foe)]] },
+    miss: { acts: [[0.3, man => man.push()]] },
+    aim: { flag: 'back', acts: [[0.3, man => man.aim()]] },
+    toss: { flag: 'back', acts: [[0.3, man => man.aim()], [1.3, man => man.hurl()]] },
+    dash: { flag: 'back', walk: go(0, 9), run: true, acts: [[2, man => man.aim()], [3, man => man.hurl()]] },
   };
 
   LUA.showcase = LUA.showcase || {};
@@ -53,6 +62,15 @@
     };
     const object = { mesh: LUA.gl.model(stage.gl, LUA.AstronautBody.build()), rig: null, dust: 0.55, dustTop: 0.8, glow: 3 };
     if (LUA.Flags) stage.renderer.add(new LUA.Flags(stage.gl, stage.renderer));
+    const other = { ...object }, pet = { mesh: LUA.gl.model(stage.gl, LUA.RobotBody.build()), rig: null, dust: 0.5, dustTop: 0.35, glow: 3 };
+    /** Quem está à frente, ou null. */
+    const rival = (foe, x, z) => {
+      if (!foe) return null;
+      const who = new (foe.dog ? LUA.Robot : LUA.Astronaut)({ surface, solids: () => [], fx: FX, object: foe.dog ? pet : other });
+      Object.assign(who, foe.dog ? { state: 'free', fold: 0 } : {});
+      other.team = LUA.nationLook && LUA.nationLook(CONFIG.nations[1], 'suit');
+      return who.place(x, z - foe.gap, foe.face);
+    };
     const extra = { flags: [] };
     return {
       objects: [object],
@@ -73,21 +91,28 @@
             for (let k = 0; k < 6; k += dt) flag.update(dt, LUA.tune.gravity);
           }
         }
-        const acts = (plan.acts || []).slice();
+        const foe = rival(plan.foe, p.x0 || 0, p.z0 || 0), acts = (plan.acts || []).slice();
+        stage.objects = foe ? [object, foe.object] : [object];
         for (let now = 0; now < t; now += dt) {
-          while (acts.length && now >= acts[0][0]) acts.shift()[1](man, flags[0], p);
+          while (acts.length && now >= acts[0][0]) acts.shift()[1](man, flags[0], p, foe);
           if (man.flag && !flags.includes(man.flag)) flags.push(man.flag);
           const walking = plan.walk && plan.walk(now);
           const stick = plan.stick ? plan.stick(now) : walking ? [0, -1] : [0, 0];
           const press = plan.jump && plan.jump(now) || plan.up && now > plan.up && now < plan.up + 0.1;
           if (plan.push && Math.abs(now - plan.push.at) < dt / 2) man.fall({ ...plan.push, why: 'tackle' });
           man.update(dt, { move: stick, run: !!plan.run && walking, jump: !!press }, LUA.tune.gravity);
+          if (foe) {
+            if (man.pushing && LUA.push.reaches(man, foe)) LUA.push.strike(man, foe);
+            if (foe.live) foe.live(dt, { target: foe.pos }, LUA.tune.gravity); else foe.update(dt, LUA.still, LUA.tune.gravity);
+            foe.object.rig = foe.body.rig;
+          }
           for (const f of flags) f.update(dt, LUA.tune.gravity);
         }
         extra.flags = flags;
         stage.man = man;
         object.rig = man.body.rig;
-        const c = LUA.v3.add(man.body.root.p, LUA.quat.rotate(man.body.root.q, [0, 0.95, 0]));
+        const middle = who => LUA.v3.add(who.body.root.p, LUA.quat.rotate(who.body.root.q, [0, 0.95, 0]));
+        const c = foe && foe.body.root ? LUA.v3.lerp(middle(man), middle(foe), 0.5) : middle(man);
         p.x = c[0];
         p.z = c[2];
         p.y = Math.max(p.low || 0.7, c[1] - terrain.height(c[0], c[2]));

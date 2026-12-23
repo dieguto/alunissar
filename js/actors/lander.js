@@ -344,17 +344,18 @@
   /**
    * Piloto automático: devolve os comandos assistidos que levam a nave até um ponto e a pousam.
    * @param {LUA.Lander} ship @param {number[]} target [x, z] @param {number} size volta do mundo (m)
+   * @param {number} [pace] fração da velocidade de sempre: 1 desce sem perder tempo
    */
-  LUA.autopilot = function (ship, target, size) {
+  LUA.autopilot = function (ship, target, size, pace = 1) {
     const dx = M.wrapDelta(ship.pos[0], target[0], size);
     const dz = M.wrapDelta(ship.pos[2], target[1], size);
     const far = Math.hypot(dx, dz);
     const h = ship.altitude;
-    const fast = Math.min(14, Math.sqrt(2 * 0.42 * far), far * 0.22);
+    const fast = Math.min(14, Math.sqrt(2 * 0.42 * far), far * 0.22) * pace;
     const k = far > 0.05 ? fast / far : 0;
     const ready = far < 2.5 && Math.hypot(ship.vel[0], ship.vel[2]) < 0.8;
     const floor = far > 6 ? Math.min(60, 8 + far * 0.35) : ready ? -4 : 7;
-    const climb = h < floor ? clamp((floor - h) * 0.25, 0, 3) : -clamp((h - floor) * 0.16, 0.85, 9);
+    const climb = h < floor ? clamp((floor - h) * 0.25, 0, 3) : -clamp((h - floor) * 0.16, 0.85, 9) * pace;
     return { assist: true, climb, drift: [dx * k, dz * k] };
   };
 })();

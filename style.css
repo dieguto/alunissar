@@ -41,7 +41,9 @@ body { container-type: inline-size; font-family: Bahnschrift, 'DIN Alternate', '
 #score li { display: flex; align-items: center; gap: .65rem; height: 1.55rem; padding-left: .7rem; color: var(--dim); box-shadow: inset 2px 0 var(--nation); }
 #score li.me { color: var(--ink); font-weight: 400; }
 #score span { width: 3.4rem; }
-#score b { display: flex; align-items: center; gap: .28rem; }
+#score b { position: relative; display: flex; align-items: center; gap: .28rem; }
+/* base trancada: o fio encurta até ela poder ser roubada de novo */
+#score b::after { content: ''; position: absolute; left: 0; right: 0; bottom: -.3rem; height: 1px; background: var(--ink); transform: scaleX(var(--lock, 0)); transform-origin: left; }
 #score img { display: block; width: 1.32rem; height: .88rem; }
 #score i { width: 1.32rem; height: 1px; background: var(--line); }
 #score em { display: flex; align-items: center; gap: .4rem; animation: hauling 1.1s ease-in-out infinite; }
@@ -104,6 +106,14 @@ h1 { margin: 0; font-size: clamp(3.4rem, 9vw, 8.6rem); font-weight: 300; line-he
 #menu h2 { margin: 0 0 1rem; font-size: 2.6rem; font-weight: 300; }
 .lead { max-width: 27rem; min-height: 5.1rem; margin: .9rem 0 0; font-size: 1.2rem; font-weight: 300; color: var(--dim); }
 .contest { display: flex; align-items: center; gap: 1rem; margin-top: 1.6rem; font-size: 1.2rem; }
+.contest + .contest { margin-top: .5rem; }
+/* no passeio sozinho a linha fica guardada: o menu não pula quando se muda o número de nações */
+#difficulty.off { visibility: hidden; }
+#levels { display: flex; margin-left: -.1rem; }
+#levels button { padding: .15rem 0; margin: 0 1.1rem 0 .3rem; border: 0; font-size: 1.2rem; font-weight: 300; color: var(--dim); background: none; box-shadow: none; transition: color .15s; }
+#levels button.on { color: var(--ink); box-shadow: 0 1px var(--amber); }
+#levels button:hover { color: var(--ink); }
+#level-about { font-size: 1rem; font-weight: 300; color: var(--dim); }
 #nations { display: flex; }
 #nations button { padding: .3rem .22rem; border: 0; background: none; }
 #nations img { display: block; width: 2.7rem; height: 1.8rem; opacity: .22; filter: grayscale(1); transition: opacity .15s; }

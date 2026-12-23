@@ -39,6 +39,23 @@ window.CONFIG = {
   jump_max: { value: 2.9, min: 1, max: 6, step: 0.1 },                // m/s: agachado até o fim, 2,6 m
   jump_charge: { value: 0.55, min: 0.1, max: 2, step: 0.05 },         // s agachando até a força máxima
 
+  body_mass: { value: 160, min: 60, max: 300, step: 5 },              // kg com o traje e a mochila
+
+  // ---- Empurrão ------------------------------------------------------------------------------------
+  push_impulse: { value: 115, min: 0, max: 400, step: 5 },            // N·s que os dois braços dão: 0,7 m/s para cada um
+  push_bounce: { value: 0.2, min: 0, max: 1, step: 0.05 },            // fração da velocidade de aproximação que volta
+  push_reach: { value: 1.2, min: 0.8, max: 2.5, step: 0.05 },         // m entre os corpos: os braços chegam antes do contato
+  push_rest: { value: 1, min: 0, max: 5, step: 0.1 },                 // s entre dois empurrões
+  brace_seen: { value: 1.05, min: 0, max: 3, step: 0.05 },            // m que as pernas buscam para se segurar, vendo o empurrão vir
+  brace_blind: { value: 0.35, min: 0, max: 3, step: 0.05 },           // m de quem está de costas, de lado ou correndo
+
+  // arremessar a bandeira: a velocidade de quem corre ou pula soma com a do braço
+  throw_speed: { value: 8, min: 2, max: 20, step: 0.5 },              // m/s que o braço dá: parado, 40 m de distância, 10 de altura e 7 s no ar
+  throw_least: { value: 0.35, min: 0.1, max: 1, step: 0.05 },         // fração dessa força para quem só toca no botão
+  throw_charge: { value: 0.8, min: 0.1, max: 3, step: 0.05 },         // s segurando até a força toda
+  free_time: { value: 0.5, min: 0.1, max: 5, step: 0.1 },             // s para arrancar uma bandeira que caiu cravada longe de qualquer base
+  catch_reach: { value: 0.9, min: 0, max: 3, step: 0.05 },            // m do peito ao mastro em que dá para pegar uma no ar
+
   // ---- Mortal, queda e levantar ------------------------------------------------------------------
   flip_spin: { value: 0.7, min: 0.2, max: 1.2, step: 0.02 },         // fração de uma volta que o corpo aberto completa sozinho durante o voo
   flip_tuck: { value: 3.6, min: 1.5, max: 6, step: 0.1 },             // vezes mais rápido encolhido: a inércia de 14 cai para 4 kg·m²
@@ -58,19 +75,47 @@ window.CONFIG = {
   robot_stance: { value: 0.16, min: 0.05, max: 0.6, step: 0.01 },     // s com as patas no chão entre dois saltos
   robot_grip: { value: 11, min: 1.3, max: 30, step: 0.5 },
   robot_air: { value: 0.6, min: 0, max: 5, step: 0.05 },              // m/s² no ar
+  robot_mass: { value: 62, min: 20, max: 200, step: 1 },              // kg
+  robot_daze: { value: 3, min: 0, max: 10, step: 0.1 },               // s no chão depois de um empurrão
   robot_jump: { value: 2.6, min: 1, max: 6, step: 0.1 },
+
+  // ---- Jipe lunar (o da Apollo 15 andava a 13 km/h; o recorde, da 17, é de 18) -------------------
+  jeep_mass: { value: 210, min: 80, max: 800, step: 5 },              // kg vazio, com as baterias
+  jeep_top: { value: 11, min: 2, max: 20, step: 0.5 },                // m/s: 40 km/h, 2,5 vezes quem corre
+  jeep_back: { value: 3, min: 1, max: 10, step: 0.5 },                // m/s de ré
+  jeep_accel: { value: 2.2, min: 0.3, max: 6, step: 0.1 },            // m/s² que os motores pedem às rodas
+  jeep_brake: { value: 4, min: 0.5, max: 12, step: 0.1 },             // m/s² que o freio pede: quem decide é o atrito
+  jeep_grip: { value: 1.6, min: 0.2, max: 4, step: 0.05 },            // atrito da roda de malha com garras no pó
+  jeep_slide: { value: 0.75, min: 0.2, max: 1, step: 0.05 },          // fração desse atrito que sobra na roda que escorrega
+  jeep_tail: { value: 0.86, min: 0.5, max: 1.2, step: 0.01 },         // vezes o atrito das rodas de trás: abaixo de 1 a traseira sai primeiro
+  jeep_drift: { value: 60, min: 5, max: 90, step: 1 },                // graus de derrapagem em que o volante para de pedir mais
+  jeep_steer: { value: 23, min: 5, max: 45, step: 1 },                // graus que cada par de rodas vira: a volta fecha em 5,5 m
+  jeep_spring: { value: 7, min: 2, max: 20, step: 0.5 },              // rad/s: o ritmo em que ele balança nas molas
+  jeep_damp: { value: 0.55, min: 0, max: 2, step: 0.05 },             // amortecedor: 1 não balança nada
+  jeep_trim: { value: 0.9, min: 0, max: 6, step: 0.1 },               // 1/s: no ar, o quanto ele volta a ficar nivelado sozinho
+  jeep_board: { value: 0.9, min: 0.2, max: 4, step: 0.05 },           // s para pular do chão até o banco
+  jeep_reach: { value: 3, min: 1, max: 8, step: 0.1 },                // m até a porta em que a tecla manda subir
+  jeep_hit: { value: 3, min: 0.5, max: 12, step: 0.1 },               // m/s com que ele se aproxima de quem derruba: menos que isso, só empurra
+  jeep_wedge: { value: 30, min: 0, max: 80, step: 1 },                // graus do rumo dele em que a frente joga, no mínimo, quem pega
+  jeep_lift: { value: 0.16, min: 0, max: 1, step: 0.01 },             // m/s para cima que cada m/s da batida dá a quem ele pega
+  jeep_buck: { value: 4.5, min: 1, max: 15, step: 0.1 },              // m/s de uma batida em pedra, nave ou mastro que jogam quem dirige longe
+  jeep_right: { value: 1.2, min: 0.2, max: 6, step: 0.1 },            // s para desvirar o jipe
+  jeep_wait: { value: 6, min: 0, max: 60, step: 1 },                  // s tombado e sozinho até ele mesmo se desvirar
+  jeep_distance: { value: 7.4, min: 3, max: 20, step: 0.1 },          // m da câmera até o jipe
 
   // ---- Missão --------------------------------------------------------------------------------
   fence_radius: { value: 3400, min: 300, max: 3900, step: 50 },       // m a partir da zona de pouso: até onde o rádio alcança
   flag_limit: { value: 60, min: 5, max: 200, step: 1 },               // bandeiras de pé ao mesmo tempo; a mais velha sai, as dos locais ficam
   cold_time: { value: 18, min: 5, max: 60, step: 1 },                 // s na sombra de Boitatá até o traje travar
   climb_speed: { value: 0.72, min: 0.3, max: 2, step: 0.02 },         // m/s na escada
+  climb_hurry: { value: 1.9, min: 1, max: 4, step: 0.1 },             // vezes mais rápido para quem desce com pressa
   robot_follow: { value: 4.2, min: 2, max: 15, step: 0.1 },           // m que o Caramelo deixa entre ele e o astronauta
 
   // ---- Pique-bandeira ------------------------------------------------------------------------
   arena_side: { value: 90, min: 60, max: 400, step: 5 },             // m entre as zonas de pouso vizinhas
   base_ring: { value: 8, min: 3, max: 25, step: 0.5 },                // m: raio do círculo da base, onde o dono está a salvo
   base_gap: { value: 36, min: 20, max: 200, step: 1 },                // m entre duas bases, no mínimo
+  lock_time: { value: 20, min: 0, max: 120, step: 1 },                // s que a base fica trancada depois de cada bandeira trazida
   steal_time: { value: 1.5, min: 0.3, max: 5, step: 0.1 },            // s para arrancar uma bandeira do chão
   carry_pace: { value: 0.86, min: 0.4, max: 1.2, step: 0.01 },        // vezes a velocidade de quem corre sem nada
   touch_reach: { value: 0.98, min: 0.7, max: 3, step: 0.01 },         // m entre dois corpos que contam como pegar
@@ -78,8 +123,15 @@ window.CONFIG = {
   tackle_push: { value: 1.2, min: 0, max: 6, step: 0.1 },             // m/s a mais em quem é pego, no rumo do tranco
   tackle_lift: { value: 0.3, min: 0, max: 2, step: 0.05 },            // m/s para cima: tira os pés do chão
   shield_time: { value: 2.6, min: 0, max: 10, step: 0.1 },            // s sem poder ser pego nem pegar depois de levantar
-  rival_pace: { value: 0.95, min: 0.4, max: 1.3, step: 0.01 },        // vezes a sua velocidade
-  rival_react: { value: 0.55, min: 0.05, max: 3, step: 0.05 },        // s entre duas decisões dos adversários
+  guard_range: { value: 28, min: 8, max: 80, step: 1 },               // m da base até onde o Caramelo de guarda persegue um ladrão
+  guard_charge: { value: 25, min: 1, max: 120, step: 1 },             // s recarregando depois de cada investida
+  eclipse_wait: { value: 28, min: 5, max: 200, step: 1 },             // s por nação em campo, da minha primeira bandeira até a Terra encostar no Sol
+  eclipse_glide: { value: 26, min: 5, max: 120, step: 1 },            // s que a Terra leva para atravessar o céu, na ida e na volta
+  eclipse_fade: { value: 7, min: 1, max: 60, step: 0.5 },             // s para o Sol sumir ou aparecer inteiro
+  eclipse_total: { value: 76, min: 5, max: 400, step: 1 },            // s de escuro
+  eclipse_glow: { value: 0.055, min: 0, max: 0.3, step: 0.005 },       // luz que sobra em volta da Terra, em partes da do Sol
+  eclipse_eye: { value: 2.2, min: 1, max: 6, step: 0.1 },             // vezes que o olho se abre no escuro
+  dark_sight: { value: 9, min: 0, max: 60, step: 0.5 },               // m em que os adversários enxergam quem está de farol apagado
   rival_grace: { value: 60, min: 0, max: 300, step: 5 },              // s que eles esperam por quem ainda não fincou a base antes de atacar
   rival_spree: { value: 16, min: 0, max: 60, step: 1 },               // s de contra-ataque: derrubou alguém, corre para a base vazia dele
   match_height: { value: 170, min: 60, max: 1000, step: 10 },         // m acima do chão no começo da descida da partida
@@ -151,6 +203,29 @@ window.CONFIG.nations = [
   {
     id: 'japao', name: 'Japão', by: 'o Japão', of: 'do Japão', ship: 'SLIM', color: '#ff94b8',
     suit: ['#bc002d', '#f2a7bd'], pack: '#b9808f', foil: ['#d6d0c0', '#a08f6a'],
+  },
+];
+
+// ---- Níveis de dificuldade -----------------------------------------------------------------------
+// O corpo dos adversários é igual ao de quem joga em qualquer nível: andam, correm, descem a escada e carregam bandeira
+// nas mesmas velocidades. O nível mexe só na pressa e na cabeça deles.
+// descent: fração da velocidade do piloto automático na descida · hurried: desce a escada com pressa · react: s entre
+// duas decisões · sprint e breath: s correndo até cansar e s andando até recuperar (0: não cansa) · rest: vezes o
+// descanso em casa depois de cada ponto · ace: um deles, sorteado, quase não descansa · daring: ousadia sorteada para
+// cada nação, de 0 a 1 · push: chance de empurrar quem chega perto · toss: chance de arremessar a bandeira quando vai ser
+// pego · drive: chance de ir buscar o jipe quando ele encurta o caminho
+window.CONFIG.levels = [
+  {
+    id: 'easy', descent: 0.5, hurried: false, react: 1.5, sprint: 7, breath: 7, rest: 1.6, ace: false, daring: [0, 0.4],
+    push: 0.25, toss: 0.15, drive: 0.35,
+  },
+  {
+    id: 'normal', descent: 0.72, hurried: false, react: 0.6, sprint: 18, breath: 5, rest: 1, ace: true, daring: [0.2, 0.8],
+    push: 0.6, toss: 0.5, drive: 0.7,
+  },
+  {
+    id: 'hard', descent: 1, hurried: true, react: 0.35, sprint: 0, breath: 0, rest: 0.5, ace: true, daring: [0.5, 1],
+    push: 0.9, toss: 0.85, drive: 1,
   },
 ];
 

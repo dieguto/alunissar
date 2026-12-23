@@ -56,8 +56,8 @@ void main() {
   if (mu0 > 0.) {
     lit = reliefLight(xz, .05, texture(uMacroG, macroUv(xz)), .03 + dist * uCamY.w) * objectShadow(vRel + n * .03);
   }
-  vec3 light = vec3(uSun.w * .62 * lit * regolith(mu0, max(dot(n, v), 0.), dot(uSun.xyz, v)));
-  light += vec3(.021, .0205, .0195) * uSun.w * (.5 - .4 * n.y); // o que o chão em volta devolve
+  vec3 light = sunlight() * (.62 * lit * regolith(mu0, max(dot(n, v), 0.), dot(uSun.xyz, v)));
+  light += vec3(.021, .0205, .0195) * sunlight() * (.5 - .4 * n.y); // o que o chão em volta devolve
   light += uFill.rgb * 1.5 + lamps(vRel, n, v, 1.);
   outColor = vec4(encode(albedo * light), 1.);
 }`;

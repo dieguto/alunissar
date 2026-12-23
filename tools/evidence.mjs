@@ -1,11 +1,12 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// Refaz as fotos de evidence/ jogando o jogo sem janela: node tools/evidence.mjs [1600x900]
-// Cada roteiro abre um jogo só dele e roda em paralelo com os outros. Um passo é [arquivo, o que fazer antes].
+// Refaz as fotos de evidence/ jogando o jogo sem janela: node tools/evidence.mjs [1600x900] [18,24]
+// Cada roteiro abre um jogo só dele e roda em paralelo com os outros. Um passo é [arquivo, o que fazer antes]. Com os números de
+// algumas fotos, só os roteiros em que elas estão são refeitos.
 import { fileURLToPath } from 'node:url';
 import { openGame } from './player.mjs';
 import { callReferee } from './referee.mjs';
 
-const [width, height] = (process.argv[2] || '1600x900').split('x').map(Number);
+const [width, height] = (process.argv[2] || '1600x900').split('x').map(Number), only = (process.argv[3] || '').split(',').filter(Boolean);
 const folder = fileURLToPath(new URL('../evidence/', import.meta.url));
 
 const LANDED = 'game.begin({ landed: true }); play.step(1.5);';
@@ -19,6 +20,18 @@ const visit = id => `{
 /** Fora do meu círculo, com a bandeira da China nas costas, e o dono dela `far` metros atrás. */
 const CHASED = far => `{ const { me, sides: [, , china] } = ref; ref.put(me, me, 14, 2, -1.2); ref.give(me, china);
   ref.put(china, me, 14 - ${far}, 2.6, -1.4); china.prey = me; }`;
+
+/** Partida de quatro no chão, sem a lista de teclas na foto. */
+const MATCH = "ref.start(4); game.radio.clear(); document.getElementById('hints').style.display = 'none';";
+/** Aponta a câmera só para este quadro: dirigindo, ela logo volta para trás do jipe. */
+const PEEK = (yaw, pitch) => `Object.assign(game.camera, { yaw: ${yaw}, pitch: ${pitch} }); play.step(0.02);`;
+/** Aponta a câmera, deixa ela assentar e aponta de novo. */
+const LOOK = (yaw, pitch) => `{ const aim = { yaw: ${yaw}, pitch: ${pitch} }; Object.assign(game.camera, aim); play.step(0.3);
+  Object.assign(game.camera, aim); play.step(0.02); }`;
+/** Ao lado da porta esquerda do jipe, com a bandeira que eu estiver levando, e sobe. */
+const BOARD = `{ const { me, rules: { arena: { garage } } } = ref, [x, , z] = garage.jeep.door(-1), flag = me.body.load;
+  me.body.place(x - 0.5, z, -1.57); if (flag) me.body.receive(flag); play.step(0.3); play.tap('KeyE');
+  play.step(5, [], () => me.body.ride && me.body.ride.seated); game.radio.clear(); }`;
 
 const SCRIPTS = [
   // a missão inteira, sem atalho: pouso, quatro locais a pé, a volta à nave e o quinto com o Caramelo
@@ -71,7 +84,49 @@ const SCRIPTS = [
       Object.assign(game.camera, { yaw: 0.9, pitch: 0.04 }); play.step(0.6, ['Space']); play.step(0.15);
       play.step(0.1, ['Space', 'KeyS']); play.step(0.95)`],
   ],
-];
+  [['18-niveis', "document.querySelectorAll('#nations button')[3].click(); document.querySelectorAll('#levels button')[2].click(); play.step(3)"]],
+  // a base trancada depois de um ponto, e um empurrão
+  [
+    ['19-base-trancada', `${MATCH} { const { me, sides: [, , china] } = ref; ref.put(me, me, 2.4, 2.6, 0.7); ref.give(me, china);
+      play.step(0.3); play.tap('KeyF'); play.step(8, [], () => !me.team.load); game.camera.yaw = 0.5; game.camera.pitch = -0.32; play.step(5.6); }`],
+    ['20-empurrao', `{ const { me, sides: [, eua] } = ref; ref.put(eua, me, 18.05, 3, -1.57); ref.put(me, me, 17, 3, -1.57); ref.give(eua, me);
+      ${LOOK(-0.1, -0.08)} game.radio.clear(); play.tap('KeyX'); play.step(1, [], () => eua.body.fallen); play.step(0.22); }`],
+  ],
+  // o arremesso: a marca de onde ela vai cair, e o voo
+  [
+    ['21-mirando', `${MATCH} { const { me, sides: [, eua, china] } = ref; ref.put(me, me, 34, 14, 1.1); ref.give(me, eua); ref.put(china, me, 40, 10, 1.1);
+      const [x, z] = me.team.base, p = me.body.pos; play.step(0.8); ${LOOK('Math.atan2(p[0] - x, p[2] - z)', -0.12)} }
+      game.input.fresh.add('KeyZ'); play.step(1, ['KeyZ'])`],
+    ['22-no-ar', 'game.input.held.clear(); play.step(1.5)'],
+  ],
+  [
+    ['23-caramelo-de-guarda', `${MATCH} { const { me, sides: [, eua] } = ref, { robot } = game.world, [x, z] = me.team.base; ref.put(me, me, 6, 5, 0.8); play.step(0.3);
+      play.tap('KeyG'); play.step(60, [], () => Math.hypot(robot.pos[0] - x, robot.pos[2] - z) < 3.6 && robot.walker.speed < 0.1); game.radio.clear();
+      ref.put(eua, me, 1.4, -1.2, 2); play.step(1.2); ref.give(eua, me);
+      eua.brain.update = (dt, g) => eua.body.update(dt, eua.body.fallen ? LUA.still : { move: [0.8, 0.6], run: true, jump: false }, g);
+      const p = me.body.pos; ${LOOK('Math.atan2(p[0] - x, p[2] - z) + 0.25', -0.16)} play.step(8, [], () => eua.body.fallen); play.step(0.3); }`],
+  ],
+  // a Terra na frente do Sol
+  [
+    ['24-eclipse', `${MATCH} { const { me, sides: [, eua, china, russia] } = ref, { eclipse } = ref.rules.arena, T = LUA.tune;
+      eclipse.clock = T.eclipse_wait * 4 + T.eclipse_fade + T.eclipse_total * 0.5; ref.put(me, me, 3, 4, -1.4); ${LOOK(-1.45, 0.1)} }`],
+    ['25-farois-no-escuro', `{ const { me, sides: [, eua, china, russia] } = ref; ref.put(eua, me, -14, -22, -0.48); ref.put(china, me, 6, -55, 1.2);
+      ref.put(russia, me, 26, -40, 2.6); for (const s of [eua, china, russia]) s.body.lamp = true; ref.put(me, me, 3, 4, 0.2); ${LOOK(0.05, -0.05)} }`],
+  ],
+  // o jipe: derrapando, com a bandeira nas costas, atropelando, e alguém pulando por cima
+  [
+    ['26-jipe-derrapa', `${MATCH} ${BOARD} play.step(5, ['KeyW']); play.step(1, ['KeyW', 'KeyA']); play.step(0.9, ['KeyA', 'Space']); game.radio.clear()`],
+    ['27-jipe-com-bandeira', `{ const { me, sides: [, eua], rules: { arena: { garage: { jeep } } } } = ref; play.step(6, ['Space'], () => jeep.speed < 0.2);
+      ref.give(me, eua); play.step(2.4, ['KeyW']); game.radio.clear(); game.mode.zoom = 0.62; ${LOOK('jeep.rover.yaw + 2.5', -0.06)} game.mode.zoom = 1; }`],
+    ['28-atropelando', `{ const { sides: [, , china, russia], rules: { arena: { garage: { jeep } } } } = ref, { rover } = jeep; play.step(6, ['Space'], () => jeep.speed < 0.2);
+      rover.place(jeep.pos[0], jeep.pos[2], 0); ref.give(china, russia); china.body.place(jeep.pos[0] + 0.3, jeep.pos[2] - 16, Math.PI); play.step(0.1);
+      play.step(6, ['KeyW'], () => china.body.fallen); play.step(0.4, ['KeyW']); ${PEEK(0.95, -0.08)} }`],
+    ['29-por-cima-do-jipe', `{ const { sides: [, , , russia], rules: { arena: { garage: { jeep } } } } = ref, { body } = russia; play.step(8, ['Space'], () => jeep.speed < 0.2);
+      const gap = () => jeep.pos[2] - body.pos[2]; let crouch = 0; body.place(jeep.pos[0], jeep.pos[2] - 24, Math.PI);
+      russia.brain.update = (dt, g) => body.update(dt, { ...LUA.still, jump: gap() < jeep.speed * 1.5 && (crouch += dt) < 0.42 }, g);
+      jeep.rover.place(jeep.pos[0], jeep.pos[2], 0); play.step(9, ['KeyW'], () => gap() < 0.9); ${PEEK(1.1, -0.02)} }`],
+  ],
+].filter(steps => !only.length || steps.some(([name]) => only.some(n => name.startsWith(n))));
 
 const results = await Promise.all(SCRIPTS.map(async steps => {
   const page = await openGame({ width, height });

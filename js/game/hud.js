@@ -186,6 +186,14 @@
       }));
     }
 
+    /** Relógio das bases trancadas: um fio embaixo das bandeiras de cada linha do placar. @param {number[]} list 0 a 1 */
+    locks(list) {
+      list.forEach((k, i) => {
+        const { style } = this.el.score.children[i], width = k.toFixed(2);
+        if (style.getPropertyValue('--lock') !== width) style.setProperty('--lock', width);
+      });
+    }
+
     /**
      * Cartão com título, linhas de tabela e botões. Sem botões, some depois de `seconds`.
      * @param {{title: string, text?: string, rows?: Array<[string, string]>, actions?: Array<[string, Function]>,
@@ -428,6 +436,11 @@
       g.beginPath();
       g.arc(x, y, s * 1.9, 0, M.TAU);
       g.stroke();
+    },
+    jeep: (g, x, y, s) => { // de lado: a plataforma, o encosto e as duas rodas
+      g.fillRect(x - s * 1.35, y - s * 0.35, s * 2.7, s * 0.55);
+      g.fillRect(x + s * 0.2, y - s * 1.1, s * 0.4, s * 0.8);
+      for (const side of [-1, 1]) dot(0.52)(g, x + side * s * 0.9, y + s * 0.55, s);
     },
     carrier: (g, x, y, s) => { // alguém com uma bandeira nas costas
       dot(0.6)(g, x, y + s * 0.6, s);

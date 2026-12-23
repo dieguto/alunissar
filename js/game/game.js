@@ -8,7 +8,10 @@
   const M = LUA.math, V = LUA.v3, { clamp, damp, lerp, smooth } = M;
 
   const FADE = { out: 0.32, back: 0.45 };                  // s para escurecer e para voltar
-  const SUN = { power: 13 }, FILL = [0.012, 0.015, 0.021]; // luz do Sol e o pouco que vem do céu e da Terra
+  const SUN = 13, WHITE = [1, 1, 1], FILL = [0.012, 0.015, 0.021]; // luz do Sol e o pouco que vem do céu e da Terra
+  // no eclipse sobra a luz que o ar em volta da Terra desvia para cá: só o vermelho atravessa tanto ar. E, sem o Sol,
+  // aparecem mais estrelas
+  const EMBER = { color: [1, 0.24, 0.075], fill: [0.011, 0.0035, 0.0018], stars: 2.4 };
   const DARK_EXPOSURE = 2.7, DAY_EXPOSURE = 0.92;          // o olho se acostuma com a sombra das crateras
   const GLARE = 0.16; // de costas para o Sol o chão devolve mais luz: a exposição fecha esta fração, e abre contra ele
   const SHIP_SIZE = 2.4; // m: raio que tapa uma etiqueta
@@ -63,6 +66,8 @@
       this.modeName = name;
       this.mode = this.modes[name];
       this.mode.lamps = [];
+      this.mode.flares = [];
+      this.input.scheme = name === 'walk' ? 'walk' : 'flight';
       this.hud.el.hud.dataset.mode = name;
       this.mode.enter(options);
     }
@@ -86,17 +91,18 @@
       this.rules = new LUA.Solo({ game: this });
       this.go('title');
       this.menu.trail = [];
-      this.menu.showNations();
+      this.menu.showChoices();
       this.menu.show('title');
     }
 
     /**
      * Começa a jogar.
-     * @param {{landed?: boolean, saved?: boolean, auto?: boolean, nations?: number}} [o] landed: já com a nave no chão ·
-     * saved: retoma o passeio gravado · auto: piloto automático na descida · nations: quantas disputam; 1 é sozinho
+     * @param {{landed?: boolean, saved?: boolean, auto?: boolean, nations?: number, level?: string}} [o] landed: já com a
+     * nave no chão · saved: retoma o passeio gravado · auto: piloto automático na descida · nations: quantas disputam; 1 é
+     * sozinho · level: id de CONFIG.levels
      */
-    begin({ landed = false, saved = false, auto = false, nations = 1 } = {}) {
-      this.last = { landed, nations };
+    begin({ landed = false, saved = false, auto = false, nations = 1, level } = {}) {
+      this.last = { landed, nations, level };
       this.menu.close();
       this.audio.start();
       this.paused = false;
@@ -112,7 +118,7 @@
         this.hud.clear();
         this.checkpoint = null;
         this.shuffle();
-        this.rules = nations > 1 ? new LUA.Contest({ game: this, nations, landed }) : new LUA.Solo({ game: this });
+        this.rules = nations > 1 ? new LUA.Contest({ game: this, nations, level, landed }) : new LUA.Solo({ game: this });
         if (data) {
           this.mission.load(data);
           this.design = data.design || 0;
@@ -179,6 +185,7 @@
       this.input.playing = !on;
       this.input.release();
       if (on) {
+        this.mode.rest();
         this.input.free();
         this.menu.trail = [];
         this.menu.show('pause');
@@ -328,6 +335,21 @@
       }
     }
 
+    /**
+     * A luz e o céu deste quadro: os de sempre ou, no eclipse, o que a Terra deixa passar.
+     * @returns {{sun: object, fill: number[], earth?: number[], stars: number, eye: number}} eye: vezes a exposição, porque
+     * o olho se abre no escuro
+     */
+    sunshine() {
+      const { eclipse } = this.rules;
+      if (!eclipse) return { sun: { power: SUN, color: WHITE, seen: 1 }, fill: FILL, stars: 1, eye: 1 };
+      const { light, earth } = eclipse, T = LUA.tune, ember = T.eclipse_glow * (1 - light), all = light + ember;
+      return {
+        sun: { power: SUN * all, color: V.lerp(WHITE, EMBER.color, ember / all), seen: light },
+        fill: V.lerp(EMBER.fill, FILL, light), earth, stars: lerp(EMBER.stars, 1, light), eye: lerp(T.eclipse_eye, 1, light),
+      };
+    }
+
     /** A Terra está no meio da tela? */
     seesEarth() { return V.dot(this.camera.pose.fwd, this.world.renderer.sky.earth) > 0.9; }
 
@@ -350,7 +372,7 @@
       }
       if (modeName !== 'walk' || !robot.out) return list;
       const dog = mode.who === 'robot';
-      list.push({ at: (dog ? astronaut : robot).pos, name: dog ? 'Astronauta' : 'Caramelo', kind: 'robot' });
+      list.push({ at: (dog ? astronaut : robot).pos, name: dog ? LUA.text.astronaut : LUA.text.dog[this.rules.duty], kind: 'robot' });
       return list;
     }
 
@@ -379,15 +401,16 @@
     draw() {
       const { world, mode, photo } = this, rig = photo ? photo.rig : this.camera;
       const toSun = V.dot(rig.pose.fwd, world.renderer.sky.sun);
-      const exposure = lerp(DARK_EXPOSURE, DAY_EXPOSURE, smooth(0, 0.45, this.day)) * (1 + GLARE * toSun);
+      const { eye, ...light } = this.sunshine();
+      const exposure = lerp(DARK_EXPOSURE, DAY_EXPOSURE, smooth(0, 0.45, this.day)) * (1 + GLARE * toSun * light.sun.seen) * eye;
       world.renderer.draw({
+        ...light,
         time: this.time,
         camera: rig.view(photo ? 0.1 : mode.near),
         focus: mode.focus(),
-        sun: SUN,
-        fill: FILL,
         objects: world.objects(photo ? null : mode.sight),
         lamps: mode.lamps,
+        flares: mode.flares,
         marks: photo ? [] : world.marks,
         flags: world.flags,
         jets: world.flames(),

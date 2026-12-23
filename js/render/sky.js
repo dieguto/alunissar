@@ -163,13 +163,14 @@ uniform float uMilkyLight;
 void main() {
   vec3 d = normalize(vDir), m = textureLod(uMilky, mapUv(uToGalaxy * d), 0.).rgb, c = m * m * .075 * uMilkyLight;
   float a = acos(clamp(dot(d, uSun.xyz), -1., 1.)), px = uCamY.w; // ângulo até o Sol
-  c += vec3(1., .97, .92) * (90. * smoothstep(.00465 + px, .00465 - px, a) + .5 * exp(-a / .012)
-      + .05 * exp(-a / .06));
+  // o disco fica atrás da Terra no eclipse; o clarão em volta diminui com a parte dele que ainda aparece
+  c += vec3(1., .97, .92) * (90. * smoothstep(.00465 + px, .00465 - px, a) + uSunColor.w * (.5 * exp(-a / .012)
+      + .05 * exp(-a / .06)));
   // riscos do diafragma da lente
   vec3 side = normalize(cross(uSun.xyz, vec3(0, 1, 0))), up = cross(side, uSun.xyz);
   vec2 q = vec2(dot(d, side), dot(d, up));
   float turn = atan(q.y, q.x), rays = pow(abs(cos(turn * 3. + .35)), 90.) + .5 * pow(abs(cos(turn * 3. + 1.1)), 140.);
-  c += vec3(1., .95, .88) * rays * .55 * exp(-a / .022);
+  c += vec3(1., .95, .88) * uSunColor.w * rays * .55 * exp(-a / .022);
   outColor = vec4(encode(c), 1.);
 }`;
 
@@ -250,7 +251,14 @@ void main() {
 
   float rim = max(r - 1., 0.), glow = (exp(-rim / .009) * .6 + exp(-rim / .045) * .09) * smoothstep(-.22, .35, mu);
   vec3 halo = vec3(.24, .5, 1.) * glow;
-  outColor = vec4(mix(encode(halo), encode(c), disk), max(disk, min(glow, 1.) * .5));
+
+  // eclipse: com o Sol atrás, o ar da borda acende. São todos os nasceres e pores do Sol do mundo ao mesmo tempo
+  vec2 behind = vec2(dot(sun, uRight), dot(sun, uUp)) / tan(uEarth.w); // onde ele está, em raios da Terra
+  float shut = dot(sun, uEarth.xyz) > 0. ? smoothstep(1.7, .95, length(behind)) : 0., near = distance(flatP, behind);
+  vec3 burn = mix(vec3(1., .14, .025), vec3(1., .56, .22), exp(-near * 1.3)) * shut * (.35 + 2.6 * exp(-near * 2.2));
+  halo = mix(halo, burn * (exp(-rim / .008) * 2.6 + exp(-rim / .05) * .3) * smoothstep(.3, .1, rim), shut);
+  c += burn * (exp((r - 1.) / .006) * 2.4 + exp((r - 1.) / .05) * .1);
+  outColor = vec4(mix(encode(halo), encode(c), disk), max(disk, min(glow, 1.) * .5 * (1. - shut)));
 }`;
 
   G.source('space', SPACE_VS, SPACE_FS);
@@ -265,10 +273,8 @@ void main() {
     constructor(gl, renderer) {
       this.gl = gl;
       this.tri = G.fullscreen(gl);
-      const { sun, earth } = renderer.sky;
+      const { sun, earth } = this.fixed = renderer.sky;
       this.axes = LUA.stars.orient(sun, earth);
-      this.right = V.norm(V.cross(earth, [0, 1, 0]));
-      this.up = V.cross(this.right, earth);
 
       const { geo, life } = LUA.earthMap.paint();
       const chart = source => G.texture(gl, { format: 'RGBA8', source, wrap: 'repeat', mips: true });
@@ -329,10 +335,11 @@ void main() {
     }
 
     sky(scene) {
-      const { gl, space, star, earth, axes } = this, [gx, gy, gz] = axes.galaxy;
+      const { gl, space, star, earth, axes } = this, [gx, gy, gz] = axes.galaxy, T = LUA.tune, bright = scene.stars || 1;
+      const at = scene.earth || this.fixed.earth, right = V.norm(V.cross(at, [0, 1, 0]));
       space.use();
       G.bind(gl, space.unit.uMilky, this.milky);
-      gl.uniform1f(space.u.uMilkyLight, LUA.tune.milky_way);
+      gl.uniform1f(space.u.uMilkyLight, T.milky_way * bright);
       gl.uniformMatrix3fv(space.u.uToGalaxy, false, [gx[0], gy[0], gz[0], gx[1], gy[1], gz[1], gx[2], gy[2], gz[2]]);
       this.tri.draw();
 
@@ -340,7 +347,7 @@ void main() {
       gl.blendFunc(gl.ONE, gl.ONE);
       star.use();
       gl.uniformMatrix3fv(star.u.uToWorld, false, axes.equator.flat());
-      gl.uniform1f(star.u.uStarLight, LUA.tune.star_light);
+      gl.uniform1f(star.u.uStarLight, T.star_light * bright);
       this.stars.draw();
 
       // o lado escuro da Terra tapa as estrelas
@@ -348,10 +355,10 @@ void main() {
       earth.use();
       G.bind(gl, earth.unit.uLand, this.land);
       G.bind(gl, earth.unit.uAir, this.air);
-      gl.uniform3fv(earth.u.uRight, this.right);
-      gl.uniform3fv(earth.u.uUp, this.up);
+      gl.uniform3fv(earth.u.uRight, right);
+      gl.uniform3fv(earth.u.uUp, V.cross(right, at));
       gl.uniformMatrix3fv(earth.u.uToEarth, false, this.toEarth(scene.time));
-      gl.uniform1f(earth.u.uDrift, -CLOUD_DRIFT * scene.time / (LUA.tune.earth_day * 60));
+      gl.uniform1f(earth.u.uDrift, -CLOUD_DRIFT * scene.time / (T.earth_day * 60));
       this.quad.draw();
       gl.disable(gl.BLEND);
     }

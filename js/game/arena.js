@@ -12,17 +12,27 @@
   const ZONE = { reach: 28, clear: 9 }; // m: até onde a zona sai do lugar para achar chão plano, e o raio sem pedra
   const HANDS = 2.6;                    // m até a bandeira que as mãos ainda alcançam com um ou dois passos
   const HEAD = 1.9;                     // m: casco mais alto que isto não atrapalha quem passa embaixo
+  const CHEST = 1.2, LYING = 0.3;       // m do chão ao peito de quem está de pé, e de quem está deitado
+  const BUMP = 0.36;                    // m do peito em que um mastro voando bate em quem não pode pegá-lo
+  const AWAY = 1;                       // s até quem arremessou poder pegar a própria bandeira no ar
   const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
   class Arena {
     /**
-     * @param {{world: LUA.World, nations: object[], rng: LUA.math.Rng, landed?: boolean, bots?: boolean}} o
-     *   nations: quem joga é a primeira · landed: todos começam já no chão · bots: a primeira também joga sozinha
+     * @param {{world: LUA.World, nations: object[], rng: LUA.math.Rng, level?: object, landed?: boolean, bots?:
+     * boolean, jeep?: boolean}} o nations: quem joga é a primeira · level: item de CONFIG.levels · landed: todos começam já
+     * no chão · bots: a primeira também joga sozinha · jeep: tem um jipe no meio da arena
      */
-    constructor({ world, nations, rng, landed = false, bots = false }) {
+    constructor({ world, nations, rng, level = CONFIG.levels[1], landed = false, bots = false, jeep = true }) {
       const T = LUA.tune;
-      Object.assign(this, { world, rng, dog: null });
-      this.match = new LUA.Match({ nations, ring: T.base_ring, gap: T.base_gap, shield: T.shield_time });
+      Object.assign(this, {
+        world, rng, level,
+        /** Quem joga está no comando do robô? */
+        handled: false,
+      });
+      this.guard = new LUA.Guard({ arena: this, robot: world.robot });
+      this.eclipse = new LUA.Eclipse({ ...world.renderer.sky, wait: T.eclipse_wait * nations.length });
+      this.match = new LUA.Match({ nations, ring: T.base_ring, gap: T.base_gap, shield: T.shield_time, lock: T.lock_time });
       this.radius = T.arena_side / (2 * Math.sin(Math.PI / nations.length));
       this.center = [0, -this.radius];
       const zones = this.zones(nations.length);
@@ -30,14 +40,21 @@
         team: this.match.teams[i], crew, ship: crew.ship, body: crew.astronaut, zone: zones[i],
         design: LUA.nationFlag(crew.nation), brain: null,
       }));
+      this.garage = new LUA.Garage({ arena: this, jeep: world.jeep, on: jeep });
       const ace = this.sides[rng.int(1, nations.length - 1)];
       for (const side of this.sides.slice(bots ? 0 : 1)) {
-        side.brain = new LUA.Rival({ arena: this, side, landed, ace: side === ace });
+        side.brain = new LUA.Rival({ arena: this, side, landed, ace: level.ace && side === ace });
       }
     }
 
     /** O lado de quem joga. */
     get home() { return this.sides[0]; }
+
+    /** O robô, quando encostar nele derruba: com quem joga no comando ou, de guarda, atrás de um ladrão. */
+    get dog() {
+      const { world: { robot }, handled, guard } = this;
+      return robot.out && !robot.daze && (handled || guard.prey) ? robot : null;
+    }
 
     /**
      * Uma nação em cada canto de um polígono. A zona de quem joga é a do círculo âmbar; as outras ficam ao norte dela,
@@ -71,28 +88,30 @@
 
     side(team) { return this.sides[team.index]; }
 
-    /** Onde está uma bandeira: nas costas de alguém ou no pé do mastro. */
-    where(piece) { return piece.carrier ? this.side(piece.carrier).body.pos : piece.flag.foot; }
+    /** Onde está uma bandeira: com alguém, no pé do mastro ou, se vem voando, onde vai cair. */
+    where({ carrier, flag }) { return carrier ? this.side(carrier).body.pos : flag.flight ? flag.flight.to : flag.foot; }
 
     // ---- o que as mãos podem fazer --------------------------------------------------------------------------
     /** Bandeira mais próxima que este lado pode pegar, a até `reach` metros. */
     within(side, reach) {
       let best = null, least = reach;
       for (const piece of this.match.pieces) {
-        if (piece.carrier || piece.home === side.team) continue;
-        const { flag } = piece, far = flat(side.body.pos, flag.fall ? this.middle(flag) : flag.foot);
+        const { flag } = piece;
+        if (piece.carrier || flag.flight || piece.home === side.team) continue;
+        const far = flat(side.body.pos, flag.fall ? this.middle(flag) : flag.foot);
         if (far < least) [best, least] = [piece, far];
       }
       return best;
     }
 
-    /** Meio do mastro de uma bandeira caída. */
-    middle(flag) { return V.add(flag.foot, LUA.quat.rotate(flag.q, [0, 1, 0])); }
+    /** Meio do mastro de uma bandeira que não está com ninguém: de pé, caída ou voando. */
+    middle(flag) { return V.add(flag.pos, LUA.quat.rotate(flag.q, [0, 1, 0])); }
 
     /**
      * O serviço que as mãos deste lado têm agora.
      * @returns {{act: 'found'|'plant'|'take'|'lift', piece?: object}|{why: string}|null} found: fincar a primeira, que
-     * vira base · plant: fincar na base a que trouxe · why: chave de LUA.text.deny · null: nada por perto
+     * vira base · plant: fincar na base a que trouxe · take: arrancar de uma base · lift: pegar uma que não é de base
+     * nenhuma · why: chave de LUA.text.deny · null: nada por perto
      */
     chance(side) {
       const { match } = this, { team, body } = side;
@@ -118,7 +137,8 @@
         found: () => world.addFlag(body.plant(side.design, world.serial++, sun)),
         plant: () => body.replant(sun),
         take: () => body.uproot(piece.flag),
-        lift: () => body.lift(piece.flag),
+        // a que caiu cravada sai com um puxão; a deitada se pega agachando
+        lift: () => piece.flag.fall ? body.lift(piece.flag) : body.uproot(piece.flag, LUA.tune.free_time),
       }[act];
       return new LUA.Chore({
         actor: body,
@@ -133,18 +153,50 @@
     }
 
     // ---- quem pega quem -------------------------------------------------------------------------------------
-    /** Corpos que podem pegar este lado agora. */
+    /** Este lado enxerga este corpo? No escuro do eclipse, só quem está de farol aceso ou a poucos metros. */
+    sees(side, who) {
+      return !this.eclipse.dark || who.lamp || flat(side.body.pos, who.pos) < LUA.tune.dark_sight;
+    }
+
+    /** Corpos que podem pegar este lado agora, entre os que ele vê. */
     threats(side) {
       const { match } = this;
       const list = this.sides.filter(o => match.risk(side.team, o.team)).map(o => o.body);
       if (this.dog && side !== this.home && match.risk(side.team, this.home.team, true)) list.push(this.dog);
-      return list;
+      return list.filter(who => this.sees(side, who));
     }
 
     /** Os dois corpos se encostam? Quem passa por cima não é pego. */
     meets(a, b) {
       const T = LUA.tune;
+      if (a.ride || b.ride) return this.garage.meets(a, b);
       return flat(a.pos, b.pos) < T.touch_reach && Math.abs(a.pos[1] - b.pos[1]) < T.touch_height;
+    }
+
+    /** Corpos que este lado pode empurrar: gente em pé e sem folga, e o robô dos outros. */
+    targets(side) {
+      const { sides, match, home, world: { robot } } = this;
+      const list = sides.filter(o => o !== side && match.awake(o.team) && !o.body.fallen).map(o => o.body);
+      if (side !== home && robot.out && !robot.daze) list.push(robot);
+      return list;
+    }
+
+    /** Braços esticados contra quem estiver na frente deles. */
+    strikes() {
+      for (const by of this.sides) {
+        if (!by.body.pushing) continue;
+        const foe = this.targets(by).find(b => LUA.push.reaches(by.body, b));
+        if (foe) this.struck(by, foe);
+      }
+    }
+
+    /** Acertou: os dois corpos levam o tranco, e as regras ficam sabendo se alguém caiu. @param {object} foe um corpo */
+    struck(by, foe) {
+      const fell = LUA.push.strike(by.body, foe), victim = this.sides.find(s => s.body === foe);
+      this.world.fx.shove(foe.pos, by.body.pos, fell);
+      if (!victim) return;
+      this.match.push(by.team, victim.team, fell);
+      if (fell && by.brain) by.brain.floored(victim);
     }
 
     touch() {
@@ -155,8 +207,10 @@
         const r = match.meet(a.team, b.team, V.dot(p.walker.vel, way) + V.dot(q.walker.vel, way));
         if (r) this.caught(this.side(r.by), this.side(r.victim));
       }));
-      if (!dog) return;
-      for (const s of sides) if (this.meets(dog, s.body) && match.risk(s.team, home.team, true)) this.caught(home, s, dog);
+      const bitten = dog && sides.find(s => this.meets(dog, s.body) && match.risk(s.team, home.team, true));
+      if (!bitten) return;
+      this.caught(home, bitten, dog);
+      if (!this.handled) this.guard.bit();
     }
 
     /** Pegou: um tranco, a queda, e a bandeira muda de costas. @param {LUA.Robot} [dog] foi o robô quem encostou */
@@ -167,6 +221,22 @@
       if (dog) return;
       by.body.shove();
       if (by.brain) by.brain.floored(victim);
+    }
+
+    // ---- bandeira no ar --------------------------------------------------------------------------------------
+    /** Quem está com as mãos livres pega a que passa ao alcance; em quem não pode pegar, o mastro bate e cai. */
+    snatch() {
+      const { match, sides } = this, T = LUA.tune;
+      for (const piece of match.pieces) for (const side of sides) {
+        const { flag } = piece, { flight } = flag, { team, body } = side;
+        if (!flight || !team.out || flight.by === body && flight.t < AWAY) continue;
+        const { off, n } = LUA.Toss.gap(V.add(body.pos, [0, body.fallen ? LYING : CHEST, 0]), flag);
+        if (off < T.catch_reach && !body.busy && !match.denyTake(team, piece)) {
+          match.take(team, piece, true);
+          body.receive(flag);
+          body.shove();
+        } else if (off < BUMP && !flight.spent) flight.bump(n);
+      }
     }
 
     // ---- o que o corpo fez vira regra -------------------------------------------------------------------------
@@ -189,6 +259,9 @@
         this.world.flags = this.world.flags.filter(f => f !== flag);
       } else if (e.type === 'dropped' && flag.piece === team.load) {
         match.drop(team);
+      } else if (e.type === 'tossed' && flag.piece === team.load) {
+        flag.flight.by = side.body;
+        match.toss(team);
       }
     }
 
@@ -196,29 +269,47 @@
     blown() { for (const { piece } of this.world.knocked) if (piece && piece.home) this.match.topple(piece); }
 
     // ---- terreno para os cérebros ------------------------------------------------------------------------------
-    /** Tudo o que barra o caminho a até `reach` metros: pedras, naves e gente parada. @param {object[]} skip corpos */
+    /** Tudo o que barra o caminho a até `reach` metros: pedras, naves, jipe e gente parada. @param {object[]} skip corpos */
     blocks(p, reach, skip) {
       const { world } = this, top = p[1] + HEAD;
       const list = [...world.fixed(p[0], p[2], reach), ...world.hulls(p[0], p[2], reach + 6)].filter(s => s.y - s.r < top);
+      list.push(...this.garage.blocks(p, reach));
       for (const who of world.people) {
-        if (!skip.includes(who) && who.walker.speed < 1 && flat(who.pos, p) < 4) list.push({ x: who.pos[0], z: who.pos[2], r: 0.4 });
+        if (!skip.includes(who) && !who.ride && who.walker.speed < 1 && flat(who.pos, p) < 4) list.push({ x: who.pos[0], z: who.pos[2], r: 0.4 });
       }
       return list;
+    }
+
+    /** A base trancou com alguém arrancando bandeira dela: a mão solta, e o mastro assenta de volta. */
+    shut() {
+      for (const { body } of this.sides) {
+        const piece = body.flag && body.flag.tug && body.flag.piece;
+        if (piece && piece.home && piece.home.lock > 0) body.quit();
+      }
     }
 
     // ---- quadro a quadro --------------------------------------------------------------------------------------
     /** Chamar depois de mover o corpo de quem joga e repassar os eventos dele a `happened`. */
     update(dt, gravity) {
-      const { match, sides } = this;
+      const { match, sides, home, eclipse } = this;
       this.blown();
+      if (home.team.base && !match.winner) eclipse.update(dt); // só depois que quem joga tem chão
       for (const s of sides) {
         if (s.brain) {
           s.brain.update(dt, gravity);
           for (const e of s.body.events.splice(0)) this.happened(s, e);
         }
         s.team.at = s.body.pos;
+        s.team.reeling = s.body.reeling || !!s.body.ride; // quem dirige tem as mãos no manche
       }
-      if (!match.winner) this.touch();
+      this.garage.update(dt, gravity);
+      this.guard.update(dt);
+      this.shut();
+      if (!match.winner) {
+        this.strikes();
+        this.touch();
+        this.snatch();
+      }
       match.update(dt);
     }
   }

@@ -65,7 +65,7 @@
     if (game) game.camera.shaking = s.shake;
     if (quality && name === 'quality') quality.choose(s.quality);
     if (game && name === 'muted') game.hud.toast(s.muted ? 'Som desligado' : 'Som ligado', 1.2);
-    if (game && name === 'nations') audio.play('ui');
+    if (game && (name === 'nations' || name === 'level')) audio.play('ui');
   }
 
   /** Tela sem volta: daqui só recarregando a página. */
@@ -111,8 +111,8 @@
       act();
     };
   };
-  press('start', () => game.begin({ nations: menu.settings.nations }));
-  press('start-landed', () => game.begin({ landed: true, nations: menu.settings.nations }));
+  press('start', () => game.begin(menu.contest));
+  press('start-landed', () => game.begin({ landed: true, ...menu.contest }));
   press('resume-save', () => game.begin({ saved: true }));
   press('resume', () => game.pause(false));
   press('restart', () => {
@@ -128,6 +128,7 @@
     if (!file) return;
     try {
       game.design = LUA.customFlag(await createImageBitmap(file));
+      LUA.Flag.fold(game.design);
       game.hud.flagChoice(LUA.flagDesigns[game.design]);
     } catch {
       e.target.value = '';

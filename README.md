@@ -33,19 +33,29 @@ Abra `index.html` com dois cliques, num Chrome, Edge ou Firefox atual com aceler
 | Nave | `Espaço` sobe, `Shift` desce, `WASD` empurra, `Q` `E` gira, `T` piloto automático |
 | A pé | `WASD` anda, `Shift` corre aos saltos, `Espaço` pula |
 | Mortal | `Espaço` de novo no ar, com `W` para a frente ou `S` para trás |
-| Mãos | `F` finca, arranca ou pega a bandeira |
-| Trocar de corpo | `E` entra e sai da nave, `R` controla o Caramelo |
+| Mãos | `F` finca, arranca ou pega a bandeira; clique ou `X` empurra; botão direito ou `Z` mira e arremessa |
+| Jipe | `E` sobe e desce, `WASD` dirige, `Espaço` é o freio de mão |
+| Caramelo | `G` manda guardar a base, `R` põe você no comando dele |
+| Trocar de corpo | `E` entra e sai da nave |
 | Sempre | mouse olha, `V` câmera, `P` foto, `M` som, `Esc` pausa |
 
 1. Desça a menos de 3,4 m/s, ou a nave quebra.
 2. Finque a bandeira: nasce o seu círculo.
 3. Arranque a de um rival (1,5 s com as mãos no mastro) e corra para casa.
-4. Fora do seu círculo, quem for pego cai e perde a bandeira.
+4. Fora do seu círculo, quem for pego ou empurrado pode cair e perder a bandeira.
+5. Marcou, a base fica trancada por alguns segundos.
+6. Há um jipe só, no meio da arena, de quem chegar primeiro. Ele atropela.
+7. No meio da partida vem um eclipse: com o farol apagado (`L`), os rivais quase não enxergam você.
+
+Os rivais têm três níveis: fácil, normal e difícil.
 
 ## Como funciona
 
 - **Correr na Lua:** a 1,62 m/s², cada passada é um voo balístico, e o pé só empurra de lado na medida em que empurra para baixo.
 - **Mortal:** o momento angular é constante no ar; encolher o corpo reduz a inércia e acelera o giro.
+- **Empurrão:** os dois corpos levam o mesmo impulso, e cai quem não consegue pôr o pé embaixo do próprio peso a tempo.
+- **Arremesso:** sem ar, a parábola inteira se resolve quando a bandeira sai da mão.
+- **Jipe:** quatro molas e pneus que seguram no máximo atrito × peso. Com um sexto do peso, a curva é longa e a freada também.
 - **Bandeira:** tecido simulado por Verlet a 480 Hz, sem ar para frear.
 - **Terreno:** crateras com a distribuição de tamanhos medida na Lua.
 - **Rivais:** usam o mesmo corpo e os mesmos comandos de quem joga, e escolhem o plano pelo valor esperado.

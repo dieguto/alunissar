@@ -58,14 +58,14 @@
       this.idle = Math.hypot(look[0], look[1]) > 1e-4 ? 0 : this.idle + dt;
     }
 
-    /** Sem mouse por um tempo, volta devagar para trás de quem anda. */
-    settle(dt, yaw, strength) {
-      if (this.idle > 1.6) this.yaw = M.dampAngle(this.yaw, yaw, 1.3 * strength, dt);
+    /** Sem mouse há `idle` segundos, volta devagar para trás de quem anda. */
+    settle(dt, yaw, strength, idle = 1.6) {
+      if (this.idle > idle) this.yaw = M.dampAngle(this.yaw, yaw, 1.3 * strength, dt);
     }
 
-    /** Sem mouse por um tempo, sobe ou desce o olhar devagar até `pitch`. */
-    tip(dt, pitch, strength) {
-      if (this.idle > 1.6) this.pitch = damp(this.pitch, pitch, strength, dt);
+    /** Sem mouse há `idle` segundos, sobe ou desce o olhar devagar até `pitch`. */
+    tip(dt, pitch, strength, idle = 1.6) {
+      if (this.idle > idle) this.pitch = damp(this.pitch, pitch, strength, dt);
     }
 
     get fwd() {

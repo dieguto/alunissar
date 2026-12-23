@@ -1,5 +1,6 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// A pé na Lua: a escada da nave, e a caminhada no corpo do astronauta ou do Caramelo.
+// A pé na Lua: a escada da nave, e a caminhada no corpo do astronauta ou do Caramelo. No jipe continua sendo o mesmo modo:
+// o direcional vira pedais e volante.
 'use strict';
 
 (function () {
@@ -9,6 +10,14 @@
   const PLANT_VIEW = 0.75; // rad: a câmera vai para o lado do gesto de fincar
   const HULLS = 30;        // m: naves até onde a câmera desvia
   const RISE = { ...LUA.still, move: [0, -1] }; // querer andar é o que faz levantar
+  const AIM = ['KeyZ', 'Mouse2'];  // teclas de arremessar
+  const LAMPS = 3;                 // lanternas que a cena aceita
+  const GUARD = ['KeyG', 'KeyT'];  // de mandar o Caramelo guardar a base: T é a direita do direcional no controle
+  // dirigindo. drag: freio de quem tira o pé, de 0 a 1 · up: m do chão ao ponto que a câmera segue · turn e idle: 1/s e s sem
+  // mouse até ela voltar para trás do jipe · slide: quanto ela segue o rumo em vez do nariz numa derrapagem · pitch: rad ·
+  // wide: graus a mais de visão na velocidade máxima · glide: s para a câmera passar de um plano a outro
+  const DRIVE = { drag: 0.22, up: 1.35, turn: 2.4, idle: 0.6, slide: 0.55, pitch: -0.17, wide: 8, glide: 0.8 };
+  const LOOK_UP = { off: 0.25, most: 0.45 }; // rad: quanto a bandeira no ar fica acima do meio da tela, e até onde o olhar sobe
 
   // ---- escada -------------------------------------------------------------------------------------------------
   class Ladder extends LUA.Mode {
@@ -55,7 +64,7 @@
         || game.hands.down('KeyW')
         || game.hands.down('KeyS')
         || game.hands.down('ShiftLeft')
-        ? 1.9
+        ? LUA.tune.climb_hurry
         : 1;
       if (this.wait <= 0) {
         this.s = clamp(this.s + (this.down ? 1 : -1) * LUA.tune.climb_speed * quick * dt, 0, this.ladder.total);
@@ -91,7 +100,7 @@
       const { game, world } = this, { astronaut } = world;
       Object.assign(this, {
         who: 'astronaut', first: false, zoom: 1, near: 0.1, cold: 0, warned: false, aloft: false, tall: EYES.up, toss: 0,
-        gaze: 0, chore: null, held: false,
+        gaze: 0, chore: null, held: false, thrown: null, back: LUA.tune.camera_distance, heading: 0,
       });
       const foot = world.ship.ladder().foot;
       astronaut.walker.place(foot[0], foot[2], world.ship.yaw + Math.PI);
@@ -113,7 +122,10 @@
     }
 
     get me() { return this.world[this.who]; }
+    /** O jipe, se sou eu quem está no banco. */
+    get jeep() { return this.me.ride ? this.me.ride.jeep : null; }
     focus() { return this.me.pos; }
+    rest() { if (this.me.aiming) this.me.quit(); }
     get sight() {
       const { pose, focus } = this.game.camera;
       return this.first ? null : { eye: pose.eye, at: focus, who: this.me };
@@ -125,7 +137,7 @@
       this.zoom = clamp(this.zoom * (1 + hands.wheel * 0.12), 0.4, 2.6);
       this.keys();
       const me = this.me, stick = hands.stick(), moving = Math.hypot(...stick) > 0.1;
-      const command = this.toil(dt, moving) || this.steer(stick, moving);
+      const command = this.toil(dt, moving) || (this.jeep ? this.pedals(stick) : this.steer(stick, moving));
       me.looking = {
         yaw: clamp(M.angle(me.yaw, camera.yaw), -1.1, 1.1),
         pitch: clamp(camera.pitch * 0.7 + 0.08, -0.6, 0.6),
@@ -133,14 +145,17 @@
       if (me === robot) astronaut.lookAt(robot.body.head().pos);
       // quem ficou sozinho no chão se levanta sem que ninguém peça
       const mine = astronaut.update(dt, me === astronaut ? command : astronaut.lying ? RISE : LUA.still, g);
-      const his = robot.live(dt, me === robot ? { command } : { target: astronaut.pos }, g);
+      const his = robot.live(dt, me === robot ? { command } : game.rules.heel(dt, astronaut), g);
       for (const flag of [mine, his]) if (flag) game.rules.planted(flag);
       this.stunts();
       if (world.ship.bay === 1) robot.leave();
-      game.fence(astronaut.pos, astronaut.walker.vel, 1);
+      if (astronaut.ride) game.fence(astronaut.ride.jeep.rover.com, astronaut.ride.jeep.rover.vel, 1);
+      else game.fence(astronaut.pos, astronaut.walker.vel, 1);
       game.fence(robot.pos, robot.walker.vel, 1);
-      game.mission.stats[me === robot ? 'robot' : 'walked'] += me.walker.speed * dt;
-      if (moving) camera.settle(dt, me.yaw, 1);
+      if (!me.ride) game.mission.stats[me === robot ? 'robot' : 'walked'] += me.walker.speed * dt;
+      if (this.jeep) this.chase(dt);
+      else if (moving && !me.aiming) camera.settle(dt, me.yaw, 1);
+      this.follow(dt);
       this.chill(dt);
       this.arrive(dt);
       this.shoot(dt);
@@ -160,6 +175,29 @@
       };
     }
 
+    /** No jipe: frente e ré no acelerador, lados no volante, e o pulo vira freio de mão. */
+    pedals([right, ahead]) {
+      // na diagonal o direcional divide o pedido entre os dois eixos; aqui são dois controles, e cada um vale inteiro
+      const most = Math.max(Math.abs(right), Math.abs(ahead)), whole = most > 1e-3 ? Math.hypot(right, ahead) / most : 1;
+      const hand = this.game.hands.down('Space'), gas = clamp(ahead * whole, -1, 1);
+      return { ...LUA.still, wheel: { gas, steer: clamp(right * whole, -1, 1), brake: gas || hand ? 0 : DRIVE.drag, hand } };
+    }
+
+    /**
+     * A câmera de quem dirige: sem mouse, volta para trás do jipe, um pouco para o lado para onde ele escorrega. Pelo visor o
+     * olhar gira junto com o banco.
+     */
+    chase(dt) {
+      const { game: { camera }, jeep: { rover } } = this, { yaw } = rover;
+      if (this.first) camera.yaw += M.angle(this.heading, yaw);
+      else {
+        camera.settle(dt, yaw - rover.drift * DRIVE.slide, DRIVE.turn, DRIVE.idle);
+        camera.tip(dt, DRIVE.pitch, 1.2, DRIVE.idle);
+      }
+      this.heading = yaw;
+      for (const { speed } of rover.hits) camera.kick(Math.min(0.012 * speed, 0.07));
+    }
+
     keys() {
       const { game } = this, { hands } = game, me = this.me;
       if (hands.hit('KeyV')) {
@@ -176,8 +214,49 @@
       }
       if (hands.hit('KeyB')) this.pickFlag();
       if (hands.hit('KeyF')) this.work();
+      if (hands.hit('KeyX') || hands.hit('Mouse0')) this.push();
+      this.lob();
       if (hands.hit('KeyR')) this.swap();
-      if (hands.hit('KeyE') && this.canBoard()) this.board();
+      if (GUARD.some(key => hands.hit(key))) this.station();
+      if (hands.hit('KeyE')) this.climb();
+    }
+
+    /**
+     * Empurra quem estiver mais perto no rumo do direcional ou, parado, no rumo da câmera. Uma bandeira arrancada pela
+     * metade fica para depois.
+     */
+    push() {
+      const { me, game } = this, { hands, camera } = game, stick = hands.stick();
+      if (me.kind === 'robot') return;
+      const [x, z] = camera.toWorld(Math.hypot(...stick) > 0.1 ? stick : [0, 1]), dir = V.norm([x, 0, z]);
+      me.quit();
+      this.chore = null;
+      me.push(LUA.push.pick(me, dir, game.rules.targets()), Math.atan2(-dir[0], -dir[2]));
+    }
+
+    /**
+     * Arremesso: segurar tira a bandeira das costas e mira para onde a câmera olha, com a força crescendo; soltar joga.
+     * Um empurrão no meio desiste.
+     */
+    lob() {
+      const { me, game: { hands, camera } } = this;
+      if (me.kind === 'robot') return;
+      if (me.ride && AIM.some(key => hands.hit(key))) this.refuse('seated');
+      if (AIM.some(key => hands.hit(key)) && !this.chore) me.aim();
+      if (!me.aiming) return;
+      me.point(camera.yaw);
+      if (!AIM.some(key => hands.down(key))) me.hurl();
+    }
+
+    /**
+     * A bandeira que acabei de jogar sobe até sair pelo alto da tela: se o mouse está quieto, o olhar vai atrás dela e
+     * desce com ela.
+     */
+    follow(dt) {
+      if (!this.thrown) return;
+      const { camera } = this.game, { flag, pitch } = this.thrown, [x, y, z] = V.sub(flag.pos, camera.pose.eye);
+      if (!flag.flight) this.thrown = null;
+      else camera.tip(dt, clamp(Math.atan2(y, Math.hypot(x, z)) - LOOK_UP.off, pitch, LOOK_UP.most), 3, 0.3);
     }
 
     /** Próximo desenho de bandeira, entre os que esta partida deixa. */
@@ -195,8 +274,18 @@
     // ---- serviço com as mãos
     /** Tecla F: o que as mãos podem fazer aqui quem sabe é a regra da partida. */
     work() {
-      if (this.chore || this.me.busy) return;
-      const job = this.game.rules.job(this.me);
+      if (this.me.ride) this.refuse('seated');
+      else if (!this.chore && !this.me.busy) this.begin(this.game.rules.job(this.me));
+    }
+
+    /** Tecla E: subir na nave ou, na partida, no jipe. */
+    climb() {
+      if (this.canBoard()) this.board();
+      else if (!this.chore) this.begin(this.game.rules.ride(this.me));
+    }
+
+    /** @param {{chore: object}|{why: string}|null} job um serviço, ou por que não dá */
+    begin(job) {
       if (!job) return;
       if (job.why) {
         this.refuse(job.why);
@@ -246,10 +335,21 @@
           stats.falls++;
           this.chore = null;
           game.camera.kick(0.04);
+          if (e.why === 'jeep' && !this.first) game.camera.glide(0.45);
           if (robot.out && V.dist(robot.pos, world.astronaut.pos) < 30) robot.bark();
-        }
+        } else if (e.type === 'aboard' || e.type === 'ashore') this.shift(e.type === 'aboard');
+        else if (e.type === 'tossed') this.thrown = { flag: e.flag, pitch: Math.min(game.camera.pitch, LOOK_UP.most) };
         game.rules.happened(e);
       }
+    }
+
+    /** Subi no jipe, ou desci dele: a câmera passa de um plano a outro e as teclas mudam. */
+    shift(aboard) {
+      const { game, world: { astronaut } } = this;
+      if (this.who !== 'astronaut') return;
+      if (!this.first) game.camera.glide(DRIVE.glide);
+      if (aboard) this.heading = astronaut.ride.jeep.rover.yaw;
+      game.hud.hints(aboard ? game.rules.hints.driver : [], aboard ? 9 : 0);
     }
 
     arrive(dt) {
@@ -261,21 +361,40 @@
     }
 
     // ---- robô
+    /** Abre o porão e chama o Caramelo, se ele ainda está lá. */
+    wake() {
+      const { game, world: { robot, ship } } = this;
+      if (robot.state !== 'stowed') return;
+      const k = ship.kennel();
+      robot.stow(k.at, k.yaw);
+      ship.openBay();
+      game.radio.say('robotHere', { urgent: true });
+    }
+
+    /** Tecla G: o Caramelo vai guardar a base, ou volta. Quem estava no comando dele volta ao astronauta. */
+    station() {
+      const why = this.game.rules.station();
+      if (why) {
+        this.refuse(why);
+        return;
+      }
+      this.wake();
+      if (this.who === 'robot') this.swap();
+    }
+
     swap() {
-      const { game, world } = this, { robot, ship, astronaut } = world;
-      if (this.me.busy) return;
+      const { game, world } = this, { robot, astronaut } = world;
+      if (this.me.busy && !this.me.ride) return; // o jipe fica parado, com o freio puxado
       this.chore = null;
       const far = V.dist(robot.pos, astronaut.pos);
       if (this.who === 'astronaut' && robot.state === 'stowed') {
-        const k = ship.kennel();
-        robot.stow(k.at, k.yaw);
-        ship.openBay();
-        game.radio.say('robotHere', { urgent: true });
+        this.wake();
         game.radio.say(game.rules.calm ? 'robotOn' : 'robotRace', { once: true });
       }
       const go = () => {
         this.who = this.who === 'astronaut' ? 'robot' : 'astronaut';
         this.me.lookAhead();
+        this.heading = this.me.yaw; // de volta ao banco, o olhar parte de onde o jipe aponta agora
         game.camera.yaw = robot.state === 'stowed' ? robot.home.yaw + 2.6 : this.me.yaw;
         game.camera.pitch = -0.14;
         game.hud.hints(game.rules.hints[this.who], 9);
@@ -365,15 +484,30 @@
       } else {
         // com as mãos na bandeira a câmera dá a volta, para o corpo não tapar o mastro
         if (me.planting && camera.idle > 0.4) camera.yaw = M.dampAngle(camera.yaw, me.yaw + PLANT_VIEW, 2.6, dt);
+        const { jeep } = this, at = jeep ? V.add(jeep.pos, [0, DRIVE.up, 0]) : V.add(me.pos, [0, this.tall, 0]);
+        this.back = M.damp(this.back, jeep ? T.jeep_distance : T.camera_distance * (me.kind === 'robot' ? 0.72 : 1), 2.5, dt);
         camera.orbit(
-          dt, V.add(me.pos, [0, this.tall, 0]), T.camera_distance * (me.kind === 'robot' ? 0.72 : 1) * this.zoom,
-          T.camera_fov, world.hulls(me.pos[0], me.pos[2], HULLS)
+          dt, at, this.back * this.zoom, T.camera_fov + (jeep ? DRIVE.wide * M.sat(jeep.speed / T.jeep_top) : 0),
+          world.hulls(me.pos[0], me.pos[2], HULLS)
         );
       }
       world.marks = game.rules.marks(me.pos);
-      this.lamps = [me, other].filter(a => a.lamp).map(a => a.beam());
-      if (this.first && me.lamp) this.lamps[0].dir = camera.pose.fwd;
-      if (V.dist(me.pos, world.ship.lander.pos) < 60) this.lamps.push(world.ship.headlight());
+      this.shine();
+    }
+
+    /**
+     * Faróis: todos têm clarão, mas só três iluminam o chão, e são os mais perto. Cada um se apaga conforme o quarto o
+     * alcança: na hora da troca os dois estão apagados, e ela não pisca.
+     */
+    shine() {
+      const { game: { camera }, world: { ship }, world, me } = this, far = ({ pos }) => V.dist(pos, me.pos);
+      const lit = world.lit(me.pos), beams = lit.map(who => who.beam());
+      this.flares = beams.filter((_, i) => !this.first || lit[i] !== me);
+      if (this.first && me.lamp && !me.ride) beams[lit.indexOf(me)].dir = camera.pose.fwd;
+      if (far(ship.lander) < 60) beams.push(ship.headlight());
+      beams.sort((a, b) => far(a) - far(b));
+      const next = beams[LAMPS] ? far(beams[LAMPS]) : Infinity;
+      this.lamps = beams.slice(0, LAMPS).map(b => ({ ...b, color: V.mul(b.color, M.smooth(0, 9, next - far(b))) }));
     }
 
     prompt() {
@@ -383,13 +517,15 @@
     }
 
     sound() {
-      const { robot, astronaut } = this.world;
+      const { robot, astronaut, jeep, fx } = this.world;
       return {
         mode: this.who === 'robot' ? 'robot' : 'walk',
         effort: astronaut.effort,
         cold: this.who === 'astronaut' ? this.cold : 0,
         robotSpeed: robot.walker.speed,
-        near: robot.state === 'stowed' ? 0 : this.world.fx.loud(robot.pos),
+        near: robot.state === 'stowed' ? 0 : fx.loud(robot.pos),
+        // de dentro ele treme no traje inteiro; de fora, só o que vem pelo chão
+        jeep: jeep.out && jeep.driver ? { speed: jeep.speed, gas: jeep.order.gas, near: this.jeep ? 1 : 0.45 * fx.loud(jeep.pos) } : null,
       };
     }
   }

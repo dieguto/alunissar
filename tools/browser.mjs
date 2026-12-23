@@ -48,7 +48,7 @@ export async function openPage(opt) {
   const gone = new Promise(r => child.once('exit', r));
   const wsUrl = await new Promise((ok, fail) => {
     let text = '';
-    const timer = setTimeout(() => fail(new Error('o navegador não respondeu: ' + text.slice(-400))), 20000);
+    const timer = setTimeout(() => fail(new Error('o navegador não respondeu: ' + text.slice(-400))), 60000);
     child.stderr.on('data', d => {
       text += d;
       const m = /DevTools listening on (ws:\S+)/.exec(text);
@@ -158,6 +158,10 @@ export async function openPage(opt) {
       const stuck = setTimeout(() => child.kill(), 4000);
       await gone;
       clearTimeout(stuck);
+      // os netos do Chrome herdam o cano de erro e a conexão: sem soltar os dois, o Node espera por eles para sair
+      ws.close();
+      child.stderr.destroy();
+      child.unref();
       // os processos filhos ainda soltam arquivos depois que o principal sai; com a máquina cheia isso leva segundos
       for (let tries = 0; tries < 50 && existsSync(profile); tries++) {
         await sleep(300);

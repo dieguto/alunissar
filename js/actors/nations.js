@@ -6,6 +6,8 @@
 (function () {
   const LUA = window.LUA = window.LUA || {};
   const looks = new Map();
+  // o jipe vazio não é de ninguém: só nele o Brasil também precisa dizer as suas cores
+  const HOME = { suit: ['#128a47', '#f2c200'], pack: '#1f4f9c' };
 
   const rgb = hex => [16, 8, 0].map(k => (parseInt(hex.slice(1), 16) >> k & 255) / 255);
   /** Do decalque do Brasil, que está na malha, até o de outra nação. */
@@ -13,14 +15,14 @@
 
   /**
    * Pintura para `object.team`.
-   * @param {object} nation um item de CONFIG.nations @param {'ship'|'suit'} kind
+   * @param {object} nation um item de CONFIG.nations @param {'ship'|'suit'|'jeep'} kind
    * @returns {{tint: Float32Array, uv: Float32Array}|null} null: as cores do próprio modelo
    */
   LUA.nationLook = function (nation, kind) {
-    if (!nation.suit) return null;
+    if (!nation.suit && kind !== 'jeep') return null;
     const key = kind + nation.id;
     if (!looks.has(key)) {
-      const colors = kind === 'ship' ? [...nation.foil, nation.pack] : [...nation.suit, nation.pack];
+      const { suit, pack } = nation.suit ? nation : HOME, colors = kind === 'ship' ? [...nation.foil, pack] : [...suit, pack];
       looks.set(key, {
         tint: Float32Array.from(colors.flatMap(rgb)),
         uv: Float32Array.from([...shift('brasil', nation.id), ...shift('nave-brasil', 'nave-' + nation.id)]),

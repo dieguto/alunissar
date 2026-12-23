@@ -2,7 +2,7 @@
 // Os momentos do jogo. Cada modo lê as teclas, manda no corpo ou na nave de quem joga e escolhe a câmera; o jogo troca
 // de um para outro: título -> voo -> escada -> caminhada (astronauta ou robô) -> escada -> voo. Voo que dá errado passa
 // pela queda e volta, e o pique-bandeira termina na final.
-//   enter(opções) · update(dt) · leave() · near: plano de corte da câmera · focus(): centro das sombras
+//   enter(opções) · update(dt) · rest(): o jogo parou · leave() · near: plano de corte da câmera · focus(): centro das sombras
 // O que depende do tipo de partida os modos perguntam a `game.rules` (ver solo.js).
 'use strict';
 
@@ -20,6 +20,8 @@
     get sight() { return null; }
     enter() { }
     leave() { }
+    /** O jogo parou: as teclas que estavam apertadas não valem mais. */
+    rest() { }
 
     look(dt, low, high) { this.game.camera.turn(dt, this.game.glance(dt), [low, high]); }
   }

@@ -613,6 +613,7 @@
   LUA.robotSpec = () => {
     const T = LUA.tune;
     return {
+      mass: T.robot_mass,
       walk: T.robot_walk,
       run: T.robot_run,
       hop: T.robot_hop,

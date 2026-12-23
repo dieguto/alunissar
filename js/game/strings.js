@@ -17,6 +17,9 @@
   LUA.text = {
     ship: '14-Bis',
     zone: 'Zona de pouso',
+    astronaut: 'Astronauta',
+    /** O Caramelo na bússola, conforme o que ele está fazendo. */
+    dog: { heel: 'Caramelo', guard: 'Caramelo de guarda', rest: 'Caramelo recarregando' },
     speakers: { base: 'Alcântara', crew: '14-Bis' },
 
     sites: {
@@ -85,10 +88,18 @@
       plantFirst: base('Afaste-se da nave e finque a bandeira. Onde ela ficar vira a sua base.'),
       carry: base('Pegou. Volte para o seu círculo: fora dele, quem encostar em você toma a bandeira.'),
       robbed: base('Quem leva bandeira corre menos que você. Encoste antes que ela chegue à base dele.'),
-      scored: base('Mais uma de pé. Dentro do seu círculo ninguém derruba você.'),
       chase: base('Levante e vá atrás: com a bandeira nas costas ele corre menos que você.'),
+      javelin: base('Na Apollo 14 o Mitchell jogou um cabo de ferramenta como dardo. O seu crava: corra até onde ele cair.'),
       trespass: base('No círculo dos outros quem derruba é o dono. Fora dele, sem bandeira, ninguém pega você.'),
       robotRace: base('O Caramelo não carrega bandeira, mas derruba quem estiver levando uma.'),
+      guarding: base('O Caramelo late quando entra alguém e derruba quem sair com bandeira. Depois de cada investida, ele recarrega.'),
+      barking: base('Está ouvindo? É o Caramelo. Tem gente na sua base.'),
+      eclipseSoon: base('Olhe para o céu: a Terra está indo para a frente do Sol. Daqui a pouco escurece de vez.'),
+      eclipseOn: base('Eles acenderam o farol, e você pode vê-los de longe. Com o seu apagado, eles só enxergam você de perto.'),
+      eclipseOff: base('O Sol voltou. Agora todo mundo se vê de novo.'),
+      jeep: base('Tem um jipe no meio da arena. É de quem chegar primeiro.'),
+      driving: base('Ele chega a quarenta por hora, mas aí tudo pesa um sexto e a roda agarra pouco. Freie bem antes da curva.'),
+      jeepRival: base('Pegaram o jipe. Saia da frente ou pule por cima: um empurrão de lado derruba quem dirige.'),
     },
 
     /** Tela de título: a partida em uma frase. @param {object[]} nations as escolhidas, a de quem joga na frente */
@@ -98,22 +109,46 @@
         + `leve para a sua base: ganha quem juntar ${LUA.Match.goal(nations.length)}.`,
     /** Quantas nações, para quem ouve a tela. */
     contenders: n => n === 1 ? 'Sozinho' : `${n} nações`,
+    /** Níveis de CONFIG.levels: o nome e o que muda nos adversários. */
+    levels: {
+      easy: { name: 'Fácil', about: 'descem devagar, param para respirar e demoram a reagir' },
+      normal: { name: 'Normal', about: 'cansam de vez em quando' },
+      hard: { name: 'Difícil', about: 'pousam junto com você e não cansam' },
+    },
 
     match: {
-      base: 'Sua base',
+      /** Etiqueta de uma base. @param {boolean} mine é a de quem joga @param {number} lock s até destrancar */
+      place: (n, mine, lock) => `${mine ? 'Sua base' : n.name}${lock > 0 ? `, trancada por ${Math.ceil(lock)} s` : ''}`,
       loose: 'No chão',
+      flying: 'No ar',
+      eclipse: 'Eclipse total',
+      stay: 'Caramelo de guarda na sua base',
+      heel: 'O Caramelo volta para junto de você',
+      /** Fim da etiqueta da minha base com ele lá. @param {number} rest s até ele poder derrubar de novo */
+      kept: rest => rest > 0 ? `, Caramelo recarrega em ${Math.ceil(rest)} s` : ', Caramelo de guarda',
+      aim: 'Cai aqui',
+      jeep: 'Jipe',
+      /** Atropelamento: quem joga fez, ou levou. @param {object|null} piece a bandeira que caiu */
+      ran: (victim, piece) => `Você atropelou ${victim.by}${piece ? ' e a bandeira caiu' : ''}`,
+      runOver: (n, piece) => `${did(n, 'atropelou', 'atropelaram')} você${piece ? ' e a bandeira caiu' : ''}`,
       raided: n => `${n.name} na sua base`,
       founded: 'Aqui é a sua base',
       goal: n => base(`Esse círculo é seu. Roube as bandeiras dos outros e finque aqui: com ${n} de pé a partida é nossa.`),
       first: n => base(`${did(n, 'já fincou', 'já fincaram')} a primeira. Escolha um lugar e finque a sua.`),
       took: owner => `Bandeira ${owner.of} nas suas costas`,
       recovered: 'Você recuperou a sua bandeira',
+      snatched: 'Você pegou no ar',
+      tossed: n => `${did(n, 'arremessou', 'arremessaram')} a sua bandeira`,
       robbed: (n, own) => `${did(n, 'levou', 'levaram')} ${own ? 'a sua bandeira' : 'uma bandeira da sua base'}`,
       score: (n, goal) => `${n} de ${goal} na sua base`,
+      locked: s => base(`Mais uma de pé, e a base fica trancada por ${s} segundos: ninguém rouba nada daí. Aproveite e saia de novo.`),
       close: n => base(`Atenção: falta uma bandeira para ${n.by} ${n.many ? 'ganharem' : 'ganhar'}.`),
       dropped: 'Você deixou a bandeira cair',
-      /** Quem joga pegou alguém. @param {object|null} piece a bandeira que ia nas costas @param {boolean} kept ficou com ela */
-      tackled: (victim, piece, kept, me) => !piece ? `Você derrubou ${victim.by}`
+      /**
+       * Quem joga pegou alguém. @param {object|null} piece a bandeira que ia nas costas @param {boolean} kept ficou com ela
+       * @param {boolean} [dog] foi o Caramelo
+       */
+      tackled: (victim, piece, kept, me, dog) => !piece || dog ? `${dog ? 'O Caramelo' : 'Você'} derrubou ${victim.by}`
         : kept ? `Você ${piece.owner === me ? 'recuperou' : 'tomou'} ${named(piece, me)}` : `${cap(named(piece, me))} caiu no chão`,
       /** Quem joga foi pego. */
       floored: (n, load, kept) => `${did(n, 'derrubou', 'derrubaram')} você${kept
@@ -126,6 +161,14 @@
         take: (piece, me) => `Arrancar ${named(piece, me)}${piece.owner === me ? ' de volta' : ''}`,
         lift: (piece, me) => `Pegar ${named(piece, me)}`,
         dog: 'Chamar o Caramelo',
+        guard: 'Deixar o Caramelo de guarda',
+        hide: 'Apagar o farol e sumir no escuro',
+        light: 'Acender o farol',
+        throwKey: 'Botão direito ou Z',
+        toss: 'Arremessar: segure e solte',
+        board: 'Subir no jipe',
+        leave: 'Descer do jipe',
+        right: 'Desvirar o jipe',
       },
     },
     final: {
@@ -167,9 +210,16 @@
       full: 'Você já leva uma bandeira',
       mine: 'Essa já está na sua base',
       taken: 'Alguém já levou',
+      locked: 'Essa base ainda está trancada',
       busy: 'Tem alguém arrancando essa',
       none: 'Nenhuma bandeira ao alcance',
       dog: 'O Caramelo derruba, mas não carrega bandeira',
+      calm: 'Sem adversários, não há o que guardar',
+      jeep: 'Perto demais do jipe',
+      jeepTaken: 'Já tem alguém no jipe',
+      jeepOver: 'O jipe está tombado',
+      jeepRolling: 'O jipe ainda está andando',
+      seated: 'Desça do jipe para usar as mãos',
       far: 'Não deu para alcançar',
     },
     views: {
@@ -208,11 +258,16 @@
       ],
       contest: [
         ['WASD', 'anda'], ['Shift', 'corre aos saltos'], ['Espaço', 'pula, até por cima dos outros'],
-        ['Espaço no ar', 'mortal, com W ou S'], ['F', 'finca, arranca ou pega bandeira'], ['R', 'Caramelo'],
+        ['Espaço no ar', 'mortal, com W ou S'], ['F', 'finca, arranca ou pega bandeira'], ['Clique ou X', 'empurra'],
+        ['R', 'controla o Caramelo'], ['G', 'Caramelo guarda a base'],
+      ],
+      driver: [
+        ['W S', 'acelera, freia e dá ré'], ['A D', 'vira'], ['Espaço', 'freio de mão, solta a traseira'], ['E', 'desce'],
+        ['V', 'pelo visor'],
       ],
       tackler: [
         ['WASD', 'anda'], ['Shift', 'galopa'], ['Espaço', 'pula'], ['Encostar', 'derruba quem leva bandeira'],
-        ['R', 'volta ao astronauta'],
+        ['R', 'volta ao astronauta'], ['G', 'guarda a base'],
       ],
       photo: [
         ['Mouse', 'gira'], ['WASD', 'desloca'], ['Roda', 'zoom'], ['Enter', 'salva a foto'], ['P', 'sai'],
@@ -220,11 +275,13 @@
     },
   };
 
-  /** Número no formato brasileiro. */
-  LUA.number = (n, digits = 0) => n.toLocaleString('pt-BR', {
+  // por casas decimais. Nascem na carga: o navegador leva dezenas de milissegundos para montar o primeiro
+  const formats = [0, 1].map(digits => new Intl.NumberFormat('pt-BR', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-  });
+  }));
+  /** Número no formato brasileiro. @param {number} n @param {0|1} [digits] casas decimais */
+  LUA.number = (n, digits = 0) => formats[digits].format(n);
   /** Segundos em mm:ss. */
   LUA.clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 })();

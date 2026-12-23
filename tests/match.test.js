@@ -3,11 +3,12 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const LUA = require('./load.js')('js/game/match.js');
-const RING = 8, GAP = 36, SHIELD = 2, APART = 90;
+const RING = 8, GAP = 36, SHIELD = 2, LOCK = 20, APART = 90;
+const RULES = { ring: RING, gap: GAP, shield: SHIELD, lock: LOCK };
 
 /** Partida com `n` nações, todas de base fincada a 90 m uma da outra, em pé e dentro da própria base. */
 function match(n) {
-  const m = new LUA.Match({ nations: CONFIG.nations.slice(0, n), ring: RING, gap: GAP, shield: SHIELD });
+  const m = new LUA.Match({ nations: CONFIG.nations.slice(0, n), ...RULES });
   for (const t of m.teams) {
     m.leave(t);
     m.found(t, t.index * APART, 0);
@@ -30,7 +31,7 @@ test('ganha quem junta metade das nações mais uma, contando a própria bandeir
   assert.deepStrictEqual([2, 3, 4, 5, 6].map(LUA.Match.goal), [2, 2, 3, 3, 4]);
 });
 test('a primeira bandeira vira a base e já conta; outra base não nasce perto demais', () => {
-  const m = new LUA.Match({ nations: CONFIG.nations.slice(0, 2), ring: RING, gap: GAP, shield: SHIELD }), [a, b] = m.teams;
+  const m = new LUA.Match({ nations: CONFIG.nations.slice(0, 2), ...RULES }), [a, b] = m.teams;
   assert.strictEqual(m.denyTake(b, {}), 'noBase');
   m.found(a, 10, 20);
   assert.deepStrictEqual([a.base, m.score(a), types(m)], [[10, 20], 1, ['base']]);
@@ -62,6 +63,24 @@ test('só pega bandeira quem tem mãos livres, e nunca a que já está na própr
   m.take(a, own(m, b));
   assert.strictEqual(m.denyTake(a, own(m, c)), 'full');
   assert.strictEqual(m.denyTake(c, own(m, b)), 'taken');
+});
+test('trouxe uma bandeira: a base inteira fica trancada por um tempo, e depois volta a poder ser roubada', () => {
+  const m = match(4), [a, b, c] = m.teams, mine = own(m, a), prize = own(m, b);
+  assert.strictEqual(m.denyTake(c, mine), null, 'fincar a primeira não tranca');
+  raid(m, a, b);
+  assert.deepStrictEqual([m.denyTake(b, prize), m.denyTake(c, mine), m.denyTake(a, mine)], ['locked', 'locked', 'mine']);
+  m.update(LOCK - 1);
+  assert.deepStrictEqual([m.denyTake(b, prize), a.lock.toFixed(1)], ['locked', '1.0']);
+  m.update(1.01);
+  assert.deepStrictEqual([m.denyTake(b, prize), m.denyTake(c, mine), a.lock], [null, null, 0]);
+});
+test('o cadeado é da base, não de quem levou: a bandeira solta e a base dos outros seguem livres', () => {
+  const m = match(4), [a, b, c, d] = m.teams;
+  raid(m, a, b);
+  assert.strictEqual(m.denyTake(c, own(m, d)), null);
+  m.take(a, own(m, d));
+  m.drop(a);
+  assert.strictEqual(m.denyTake(c, own(m, d)), null);
 });
 test('dentro do próprio círculo ninguém é pego, nem levando bandeira', () => {
   const m = match(3), [a, b, c] = m.teams;
@@ -99,6 +118,17 @@ test('quem já leva uma, ou é o robô, derruba mas não fica com a bandeira', (
   m.take(a, own(m, b));
   assert.strictEqual(m.catch(d, a, false), false);
   assert.strictEqual(own(m, b).carrier, null);
+});
+test('quem ainda não fincou a base derruba o ladrão, mas não fica com a bandeira: não teria aonde a levar', () => {
+  const m = new LUA.Match({ nations: CONFIG.nations.slice(0, 3), ...RULES }), [a, b, c] = m.teams;
+  for (const t of m.teams) m.leave(t);
+  m.found(a, 0, 0);
+  m.found(b, APART, 0);
+  m.take(a, own(m, b));
+  stand(a, a, APART / 2);
+  assert.ok(m.risk(a, c), 'quem leva bandeira pode ser pego por qualquer um');
+  assert.strictEqual(m.catch(c, a), false);
+  assert.deepStrictEqual([a.down, a.load, c.load, own(m, b).carrier, own(m, b).home], [true, null, null, null, null]);
 });
 test('dois ladrões de frente um para o outro: cai quem chega com menos força', () => {
   const m = match(4), [a, b, c, d] = m.teams;

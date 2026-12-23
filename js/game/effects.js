@@ -7,6 +7,13 @@
   const LUA = window.LUA = window.LUA || {};
   const M = LUA.math, V = LUA.v3, { sat, lerp, smooth } = M;
   const HEARING = 26; // m: até onde se ouve o robô pelo rádio
+  // pó das rodas do jipe. rate: grãos por metro que a roda gira, e por metro que ela escorrega · up, along e back: partes da
+  // velocidade que os grãos levam para cima, com o jipe e contra o escorregão · most: m/s para cima, com os para-lamas
+  // grain e veil: os grãos que se veem um a um, e o pó fino, que de tão miúdo parece um véu
+  const ROOSTER = {
+    rate: 12, slip: 26, up: 0.3, along: 0.34, back: 0.55, most: 3.4,
+    grain: { size: 0.036, alpha: 0.45, radius: 0.14 }, veil: { size: 0.2, alpha: 0.16, radius: 0.1 },
+  };
   const CLEAR = { near: 45, far: 260, least: 0.12 }; // m em que a poeira de uma nave vai do detalhe todo ao mínimo
 
   class Effects {
@@ -81,6 +88,41 @@
       if (hits.some(h => h.part === 'head' && h.speed > 1)) this.audio.play('helmet', { strength: loud * hard });
     }
 
+    /** Um empurrão acertou: o tranco no traje e a poeira que as duas botas arrastam. @param {boolean} fell alguém caiu */
+    shove(foe, by, fell) {
+      const loud = this.loud(foe), away = V.norm(V.sub([foe[0], 0, foe[2]], [by[0], 0, by[2]]));
+      if (loud > 0.02) this.audio.play('tag', { strength: loud * (fell ? 0.55 : 0.3) });
+      for (const [p, way] of [[foe, 1], [by, -1]]) {
+        this.dust.spray(p, {
+          count: fell ? 26 : 14, up: 0.45, out: 0.4, lean: [away[0] * way * 0.8, away[2] * way * 0.8], size: 0.045, alpha: 0.45,
+          radius: 0.22,
+        });
+      }
+    }
+
+    /** O jipe passou: a marca da malha de uma roda, do último carimbo até aqui. @param {number[]} from @param {number[]} to */
+    tread(from, to) {
+      const x = to[0] - from[0], z = to[2] - from[2];
+      this.tracks.stamp('tread', from[0] + x / 2, from[2] + z / 2, Math.atan2(-x, -z), 0.9);
+    }
+
+    /**
+     * O pó que uma roda do jipe levanta. Sem ar os grãos não fazem nuvem: cada um segue a sua parábola e cai.
+     * @param {object} wheel uma roda de LUA.Rover @param {LUA.Rover} rover
+     */
+    rooster(dt, { foot, rate, slip, ahead }, { vel }) {
+      const roll = Math.abs(rate) * LUA.Rover.SHAPE.wheel, pace = Math.max(roll, slip);
+      this.owed = (this.owed || 0) + (roll * ROOSTER.rate + slip * ROOSTER.slip) * this.detail(foot) * dt;
+      const count = Math.floor(this.owed);
+      if (!count) return;
+      this.owed -= count;
+      const spin = rate * LUA.Rover.SHAPE.wheel - (ahead ? V.dot(vel, ahead.d) : 0); // a roda girando em falso joga para trás
+      const lean = [0, 2].map(i => vel[i] * ROOSTER.along - (ahead ? ahead.d[i] : 0) * spin * ROOSTER.back);
+      const jet = { count, up: Math.min(0.35 + pace * ROOSTER.up, ROOSTER.most), out: 0.25 + pace * 0.05, lean };
+      this.dust.spray(foot, { ...jet, ...ROOSTER.grain });
+      this.dust.spray(foot, { ...jet, ...ROOSTER.veil });
+    }
+
     /** Começo de um mortal: só o traje roçando, que é o que se ouve de dentro. */
     whirl(pos) {
       const loud = this.loud(pos);
@@ -105,6 +147,14 @@
     uproot(pos) {
       this.dust.spray(pos, { count: 36, up: 1.1, out: 0.6, size: 0.045, alpha: 0.5, radius: 0.06 });
       this.unfurl(pos);
+    }
+
+    /** Uma bandeira arremessada chegou ao chão. @param {boolean} stuck cravou de pé; senão, caiu deitada */
+    stab(pos, stuck) {
+      const loud = this.loud(pos);
+      if (loud > 0.02) this.audio.play('drill', { strength: loud });
+      this.dust.spray(pos, { count: stuck ? 34 : 18, up: 1.2, out: 0.5, size: 0.045, alpha: 0.5, radius: 0.08 });
+      if (stuck) this.tracks.stamp('hole', pos[0], pos[2], 0, 0.8);
     }
 
     /** Motor e jatos de atitude da nave, a cada quadro. @param {LUA.Lander} lander */

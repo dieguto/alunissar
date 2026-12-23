@@ -95,3 +95,21 @@ test('as pedras barram quem anda e deixam livre a zona de pouso', () => {
   assert.strictEqual(a, b);
   assert.ok(a > 3, 'poucas pedras grandes: ' + a);
 });
+test('número em português sai do formatador feito na carga: criar um durante o jogo custa quadros', t => {
+  const { NumberFormat } = Intl, { toLocaleString } = Number.prototype;
+  let made = 0;
+  t.after(() => {
+    Intl.NumberFormat = NumberFormat;
+    Number.prototype.toLocaleString = toLocaleString;
+  });
+  Intl.NumberFormat = function (...a) {
+    made++;
+    return new NumberFormat(...a);
+  };
+  Number.prototype.toLocaleString = function (...a) {
+    made++;
+    return toLocaleString.apply(this, a);
+  };
+  assert.deepStrictEqual([LUA.number(1234.56, 1), LUA.number(87.4), LUA.number(-0.25, 1)], ['1.234,6', '87', '-0,3']);
+  assert.strictEqual(made, 0);
+});

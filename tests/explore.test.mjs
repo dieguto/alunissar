@@ -46,6 +46,24 @@ test('no escuro de Boitatá o astronauta congela e é puxado; o Caramelo entra, 
   assert.match(end.card, /Missão cumprida/);
   assert.deepStrictEqual(page.errors, []);
 });
+test('no passeio sozinho X empurra o Caramelo: ele cai, se levanta e volta a seguir', { concurrency: true }, async t => {
+  const page = await open();
+  t.after(() => page.close());
+  const r = await page.eval(`{
+    game.begin({ landed: true }); play.step(1.5); play.tap('KeyR');
+    play.step(15, [], g => g.world.robot.out); play.step(1); play.tap('KeyR'); play.step(1.5);
+    const { robot, astronaut } = game.world, [x, , z] = robot.pos;
+    astronaut.place(x, z + 1, 0); game.camera.yaw = 0; play.step(0.1); play.tap('KeyX');
+    const down = play.step(1, [], () => robot.daze > 0), up = play.step(12, [], () => !robot.daze);
+    play.go(x - 30, z, 2, 60); play.step(4);
+    ({ down, up, who: game.mode.who, stands: !astronaut.fallen, gap: LUA.v3.dist(robot.pos, astronaut.pos) });
+  }`);
+  assert.ok(r.down >= 0 && r.down < 0.6, 'o empurrão não pegou nele');
+  assert.ok(r.up > 1 && r.up < 8, `ficou ${r.up.toFixed(1)} s no chão`);
+  assert.ok(r.who === 'astronaut' && r.stands, 'quem empurrou parado não cai');
+  assert.ok(r.gap > 1 && r.gap < 9, `ficou a ${r.gap.toFixed(1)} m`);
+  assert.deepStrictEqual(page.errors, []);
+});
 test('solto, o Caramelo segue o astronauta sem encostar nele', { concurrency: true }, async t => {
   const page = await open();
   t.after(() => page.close());

@@ -24,7 +24,10 @@ layout(std140) uniform Frame {
   vec4 uLampPos[3]; // lanternas: xyz relativo ao olho, w alcance em m
   vec4 uLampDir[3]; // xyz direção, w cosseno da borda do cone (-2 ilumina para todo lado)
   vec4 uLampColor[3]; // rgb intensidade a 1 m
+  vec4 uSunColor; // rgb cor da luz do Sol, w parte do disco dele que aparece
 };
+/** A luz que vem do lado do Sol: a dele ou, no eclipse, a que sobra em volta da Terra. */
+vec3 sunlight() { return uSun.w * uSunColor.rgb; }
 vec3 bend(vec3 rel) {
   rel.y -= dot(rel.xz, rel.xz) * uCamX.w;
   return rel;
@@ -165,10 +168,13 @@ vec3 lamps(vec3 rel, vec3 n, vec3 v, float dusty) {
   }
   return sum;
 }
-/** O que uma superfície lisa reflete: chão claro embaixo, espaço preto em cima e a Terra no lugar dela. */
+/**
+* O que uma superfície lisa reflete: chão claro embaixo, espaço preto em cima e a Terra no lugar dela, tão clara quanto a
+* parte dela que está de dia vista daqui.
+*/
 vec3 environment(vec3 r, float rough, vec3 groundLight) {
   float soft = mix(.015, .8, rough), size = uEarth.w + rough * .5,
-      seen = smoothstep(cos(size * 1.15), cos(size * .85), dot(r, uEarth.xyz));
+      seen = smoothstep(cos(size * 1.15), cos(size * .85), dot(r, uEarth.xyz)) * (.8 - .8 * dot(uSun.xyz, uEarth.xyz));
   return groundLight * smoothstep(soft, -soft, r.y) * mix(1.25, 1., rough)
       + vec3(.35, .55, .95) * seen * .35 * (uEarth.w * uEarth.w) / (size * size);
 }

@@ -18,8 +18,10 @@
     blast: [3, 11, 11],
     crater: [4, 1, 1],
     hole: [1, 0.06, 0.06],
+    tread: [5, 0.16, 0.42],
   };
-  const LAST_PRINT = KINDS.paw[0]; // daqui para baixo são pegadas
+  /** Pegadas e trilhas somem quando a memória enche; as marcas de pouso ficam. */
+  const passing = id => id <= KINDS.paw[0] || id === KINDS.tread[0];
   const BATCH = 4096; // carimbos por desenho
 
   const VS = `
@@ -78,6 +80,11 @@ void main() {
     float rays = noise(vec2(a * 9., r * 2.)) * .6 + noise(vec2(a * 27. + 40., r * 3.)) * .4;
     c = vec4(smoothstep(.16, .0, r) * .5, 0., smoothstep(.13, .02, r) * .7,
         smoothstep(1., .25, r) * (.3 + .9 * rays * rays) * .85);
+  } else if (kind == 5) { // a malha da roda do jipe, com as garras em V: afunda pouco e deixa uma beirada
+    float x = abs(vLocal.x), in_ = smoothstep(.76, .66, x);
+    float claw = smoothstep(.15, .55, abs(fract(vLocal.y * 5. + x * 1.1) - .5) * 2.);
+    c = vec4(in_ * mix(.4, .85, claw), smoothstep(1., .8, x) * (1. - in_) * .5, in_ * mix(.3, .65, claw),
+        smoothstep(1., .75, x) * .2 * (1. - in_));
   } else {
     float in_ = smoothstep(.7, .25, r);
     c = vec4(in_, smoothstep(1., .72, r) * smoothstep(.5, .72, r), in_ * .5, smoothstep(1., .3, r) * .6);
@@ -155,10 +162,10 @@ void main() {
       }
     }
 
-    /** Memória cheia: some o quarto mais antigo das pegadas. As marcas de pouso ficam. */
+    /** Memória cheia: some o quarto mais antigo do que é passagem. As marcas de pouso ficam. */
     forget() {
       let extra = MAX / 4;
-      this.list = this.list.filter(s => s[3] > LAST_PRINT || --extra < 0);
+      this.list = this.list.filter(s => !passing(s[3]) || --extra < 0);
       this.cells.clear();
       for (const s of this.list) this.file(s);
     }

@@ -6,7 +6,7 @@ const test = require('node:test'), assert = require('node:assert');
 const load = require('./load.js');
 const LUA = load(
   'js/world/terrain.js', 'js/actors/flag-designs.js', 'js/actors/walker.js', 'js/actors/foot.js',
-  'js/actors/lander-model.js', 'js/actors/astronaut-model.js', 'js/actors/flip.js', 'js/actors/tumble.js',
+  'js/actors/lander-model.js', 'js/actors/astronaut-model.js', 'js/actors/flip.js', 'js/actors/rigid.js', 'js/actors/tumble.js',
   'js/actors/astronaut-stunts.js', 'js/actors/robot-model.js', 'js/actors/flag.js'
 );
 const V = LUA.v3;

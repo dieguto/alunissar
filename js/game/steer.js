@@ -42,18 +42,19 @@
    * number}>, foes?: Array<{x: number, z: number, vx: number, vz: number}>, speed?: number, last?: number}} o
    *   at: [x, z] · want: direção desejada, unitária · reach: até onde olhar (m) · foes: de quem fugir · last: desvio da
    *   vez passada, para não ficar indeciso na frente de uma pedra
-   * @returns {{dir: number[], turn: number}} direção unitária e quanto ela se afasta da desejada (rad)
+   * @returns {{dir: number[], turn: number, tight: number}} direção unitária, quanto ela se afasta da desejada (rad) e quanto
+   * lhe falta de caminho livre, de 0 a 1
    */
   LUA.steer = function ({ at, want, reach, radius, blocks, foes = [], speed = 0, last = 0 }) {
     let best = null;
     for (let a = 0; a <= MOST; a += STEP) for (const turn of a ? [a, -a] : [0]) {
       const c = Math.cos(turn), s = Math.sin(turn);
       const dx = want[0] * c - want[1] * s, dz = want[0] * s + want[1] * c;
-      const cost = Math.abs(turn)
-        + COST.block * blocked(at, dx, dz, reach, radius, blocks)
+      const tight = blocked(at, dx, dz, reach, radius, blocks), cost = Math.abs(turn)
+        + COST.block * tight
         + COST.foe * danger(at, dx, dz, speed, foes)
         + COST.waver * Math.abs(turn - last);
-      if (!best || cost < best.cost) best = { cost, dir: [dx, dz], turn };
+      if (!best || cost < best.cost) best = { cost, dir: [dx, dz], turn, tight };
     }
     return best;
   };
